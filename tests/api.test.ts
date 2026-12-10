@@ -204,6 +204,73 @@ describe('sources', () => {
   });
 });
 
+describe('films', () => {
+  let xtream: any;
+  let m3u: any;
+  let movies: any;
+
+  it('activés sur la source Xtream : seuls les films FR sont gardés', async () => {
+    [xtream, m3u] = (await car.call('/api/sources')).body;
+    expect(xtream.movies).toBe(false);
+    const r = await car.call(`/api/sources/${xtream.id}/movies`, { method: 'PUT', body: { enabled: true } });
+    expect(r.body).toMatchObject({ movies: true, movieCount: 2, channelCount: 2 });
+    expect(iptv.requests.some((q) => q.includes('get_vod_streams'))).toBe(true);
+    expect(iptv.requests.some((q) => q.includes('get_series'))).toBe(false);
+  });
+
+  it('catalogue de la source active, sans URL ni identifiant', async () => {
+    await car.call(`/api/sources/${xtream.id}/activate`, { body: {} });
+    movies = (await car.call('/api/movies')).body;
+    expect(movies.total).toBe(2);
+    expect(movies.groups).toEqual([{ name: 'FR| FILMS RÉCENTS', count: 2 }]);
+    expect(movies.movies[0]).toMatchObject({ name: 'Été indien', year: '2021', rating: '7.4' });
+    expect(movies.movies[1]).toMatchObject({ name: 'Le Grand Voyage', year: '2019', rating: '' });
+    expect(movies.movies[0].poster).toMatch(/^logo\//);
+    expect(JSON.stringify(movies.movies)).not.toMatch(new RegExp(`${FAKE_PASS}|127\\.0\\.0\\.1`));
+    const disk = fs.readdirSync(path.join(dataDir, 'movies')).map((f) => fs.readFileSync(path.join(dataDir, 'movies', f), 'utf-8')).join('');
+    expect(disk).not.toContain(FAKE_PASS);
+  });
+
+  it('recherche sans accents, pagination', async () => {
+    const r = (await car.call('/api/movies?q=ETE')).body;
+    expect(r.movies.map((m: any) => m.name)).toEqual(['Été indien']);
+    const page = (await car.call('/api/movies?offset=1&limit=1')).body;
+    expect(page.movies.map((m: any) => m.name)).toEqual(['Le Grand Voyage']);
+    expect(page.total).toBe(2);
+  });
+
+  it('fiche détaillée lue à la demande', async () => {
+    const r = (await car.call(`/api/movies/${movies.movies[0].id}`)).body;
+    expect(r).toMatchObject({ name: 'Été indien', plot: 'Un été au bord de la mer.', genre: 'Drame', duration: '01:42:00' });
+    expect(r.backdrop).toMatch(/^logo\//);
+    expect((await car.call('/api/movies/inconnu-m0')).status).toBe(404);
+    expect((await stranger.call(`/api/movies/${movies.movies[0].id}`)).status).toBe(401);
+  });
+
+  it('lecture du fichier par plages, via le relais', async () => {
+    const play = (await car.call(`/api/movies/${movies.movies[0].id}/play`)).body;
+    expect(play.kind).toBe('file');
+    expect(play.url).not.toContain(FAKE_PASS);
+    const res = await fetch(`${base}/${play.url}`, { headers: { Range: 'bytes=4-11' } });
+    expect(res.status).toBe(206);
+    expect(res.headers.get('content-range')).toBe('bytes 4-11/1000');
+    expect(res.headers.get('content-type')).toBe('video/mp4');
+    expect(await res.text()).toBe('FILMFILM');
+    const mkv = (await car.call(`/api/movies/${movies.movies[1].id}/play`)).body;
+    expect((await fetch(`${base}/${mkv.url}`)).headers.get('content-type')).toBe('video/webm');
+  });
+
+  it('M3U : les entrées /movie/ deviennent des films ; désactivés, ils disparaissent', async () => {
+    const r = await car.call(`/api/sources/${m3u.id}/movies`, { method: 'PUT', body: { enabled: true } });
+    expect(r.body.movieCount).toBe(1);
+    const off = await car.call(`/api/sources/${xtream.id}/movies`, { method: 'PUT', body: { enabled: false } });
+    expect(off.body.movieCount).toBe(0);
+    expect((await car.call('/api/movies')).body.total).toBe(0);
+    await car.call(`/api/sources/${m3u.id}/activate`, { body: {} });
+    expect((await car.call('/api/movies')).body.movies.map((m: any) => m.name)).toEqual(['Un film']);
+  });
+});
+
 describe('lecture via le relais', () => {
   let channels: any[];
   let playUrl = '';

@@ -59,6 +59,25 @@ export async function startFakeIptv() {
           { stream_id: 13, name: 'News AR', stream_icon: '', category_id: '3' },
         ]));
       }
+      if (action === 'get_vod_categories') {
+        return send(200, 'application/json', JSON.stringify([
+          { category_id: '30', category_name: 'FR| FILMS RÉCENTS' },
+          { category_id: '31', category_name: 'EN| MOVIES' },
+        ]));
+      }
+      if (action === 'get_vod_streams') {
+        return send(200, 'application/json', JSON.stringify([
+          { stream_id: 21, name: 'Été indien (2021)', stream_icon: `${base}/logo.png`, category_id: '30', container_extension: 'mp4', rating: '7.4' },
+          { stream_id: 22, name: '##### NOUVEAUTÉS #####', category_id: '30', container_extension: 'mp4' },
+          { stream_id: 23, name: 'Le Grand Voyage', category_id: '30', container_extension: 'mkv', year: '2019', rating: 0 },
+          { stream_id: 24, name: 'English Movie', category_id: '31', container_extension: 'mp4' },
+        ]));
+      }
+      if (action === 'get_vod_info') {
+        return send(200, 'application/json', JSON.stringify({
+          info: { plot: 'Un été au bord de la mer.', genre: 'Drame', duration: '01:42:00', backdrop_path: [`${base}/logo.png`] },
+        }));
+      }
       return send(400, 'application/json', '[]');
     }
 
@@ -78,6 +97,21 @@ export async function startFakeIptv() {
         '#EXTINF:6.0,',
         `${base}/cdn/seg-2.ts`,
       ].join('\n'));
+    }
+    // Film : fichier servi par plages (Range), comme un vrai fournisseur
+    if (url.pathname.startsWith('/movie/')) {
+      const file = Buffer.from('FILM'.repeat(250));
+      const m = String(req.headers.range ?? '').match(/bytes=(\d+)-(\d*)/);
+      if (!m) return send(200, 'application/octet-stream', file);
+      const start = Number(m[1]);
+      const end = m[2] ? Number(m[2]) : file.length - 1;
+      res.writeHead(206, {
+        'Content-Type': 'application/octet-stream',
+        'Content-Range': `bytes ${start}-${end}/${file.length}`,
+        'Accept-Ranges': 'bytes',
+        'Content-Length': end - start + 1,
+      });
+      return res.end(file.subarray(start, end + 1));
     }
     if (url.pathname.endsWith('.ts') || url.pathname.endsWith('key.bin')) return send(200, 'video/mp2t', Buffer.from('SEGMENT:' + url.pathname));
     if (url.pathname === '/logo.png') return send(200, 'image/png', Buffer.from('PNG'));

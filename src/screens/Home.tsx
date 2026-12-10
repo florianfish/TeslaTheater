@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ChevronDown, ListVideo, Search, Settings, Star, Tv } from 'lucide-react';
+import { Clapperboard, ChevronDown, ListVideo, Search, Settings, Star, Tv } from 'lucide-react';
 import { fmtCount, type ChannelInfo, type Me } from '../api';
 import { getFavorites, getRecent } from '../favorites';
 import { useClock } from '../useClock';
@@ -12,6 +12,7 @@ const FAVORITES = 'Favoris';
 function Nav({ current }: { current: string }) {
   const items = [
     { label: 'Live TV', href: '#/', icon: Tv },
+    { label: 'Films', href: '#/films', icon: Clapperboard },
     { label: 'Favoris', href: '#/?groupe=Favoris', icon: Star },
     { label: 'Sources', href: '#/sources', icon: ListVideo },
     { label: 'Réglages', href: '#/appareils', icon: Settings },
@@ -29,7 +30,7 @@ function Nav({ current }: { current: string }) {
           key={label}
           href={href}
           aria-current={current === label ? 'page' : undefined}
-          className={`flex h-16 w-20 flex-col items-center justify-center gap-1 rounded-2xl text-[13px] font-medium sm:h-20 sm:w-[88px] sm:gap-1.5 sm:text-[14px] ${
+          className={`flex h-16 w-[68px] flex-col items-center justify-center gap-1 rounded-2xl text-[13px] font-medium sm:h-20 sm:w-[88px] sm:gap-1.5 sm:text-[14px] ${
             current === label ? 'bg-line text-white' : 'text-[#8A909B]'
           }`}
         >

@@ -30,11 +30,17 @@ Ajouter un raccourci vers la page dans les favoris du navigateur de la Tesla.
 Menu **Sources** :
 
 - **URL M3U** : l'adresse de la playlist fournie par l'abonnement (`…get.php?…&type=m3u_plus`).
-- **Xtream Codes** : serveur, identifiant, mot de passe. Seules les chaînes en direct sont demandées au fournisseur.
+- **Xtream Codes** : serveur, identifiant, mot de passe.
 
 Le filtre **Garder uniquement les groupes qui commencent par** est prérempli avec `FR` et `FRANCE` : il garde par exemple « FR| SPORT », « FRANCE HD », « [FR] Info », mais pas « FRENCH » ni « UK| NEWS ». Ajouter `BE`, `CH`… au besoin. **Tester la connexion** montre combien de chaînes seront gardées et quels groupes, avant d'enregistrer.
 
-Films (VOD) et séries sont ignorés dans cette version.
+## Films
+
+Cocher **Importer aussi les films (VOD)** à l'ajout de la source, ou toucher **Films activés / désactivés** sur une source existante. Le même filtre par pays s'applique aux catégories de films. Les séries ne sont pas prises en charge.
+
+Le menu **Films** affiche les affiches par catégorie, avec une recherche. La fiche d'un film (résumé, genre, durée : comptes Xtream seulement) propose **Lecture**, ou **Reprendre** à l'endroit où on s'était arrêté sur cet appareil.
+
+Formats : le navigateur lit les MP4 (H.264 / AAC) et la plupart des MKV en H.264. Un film en **HEVC (H.265)** peut ne pas s'afficher, et une piste audio **AC3 / DTS** peut rester muette : choisir alors une autre version du film chez le fournisseur.
 
 ## Sécurité
 

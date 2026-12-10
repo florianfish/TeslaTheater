@@ -65,6 +65,33 @@ export interface SourceInfo {
   totalCount: number;
   updatedAt: string | null;
   error: string | null;
+  movies: boolean;
+  movieCount: number;
+}
+
+export interface MovieSummary {
+  id: string;
+  name: string;
+  group: string;
+  poster: string;
+  year: string;
+  rating: string;
+}
+
+export interface MovieDetail extends MovieSummary {
+  plot?: string;
+  genre?: string;
+  duration?: string;
+  director?: string;
+  cast?: string;
+  backdrop?: string;
+}
+
+export interface MoviesPage {
+  source: SourceInfo | null;
+  groups: { name: string; count: number }[];
+  total: number;
+  movies: MovieSummary[];
 }
 
 export interface ChannelInfo {
@@ -80,6 +107,17 @@ export interface PreviewResult {
   kept: number;
   sample: string[];
   groups: { name: string; count: number; kept: boolean }[];
+  movies: { kept: number; total: number; error?: string } | null;
+}
+
+/** 5025 s → « 1:23:45 » */
+export function fmtTime(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
+  const s = Math.floor(seconds);
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const ss = String(s % 60).padStart(2, '0');
+  return h ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`;
 }
 
 export const fmtCount = (n: number) => n.toLocaleString('fr-FR');

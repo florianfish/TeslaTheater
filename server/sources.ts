@@ -1,16 +1,31 @@
 import { decrypt, encrypt, randomId } from './crypto';
 import {
   filterChannels,
+  filterMovies,
+  m3uMovies,
   normalizeTags,
   parseM3u,
   xtreamApiUrl,
   xtreamBase,
   xtreamChannels,
+  xtreamMovies,
   type FilterResult,
   type RawChannel,
+  type RawMovie,
   type XtreamAccess,
 } from './playlist';
-import { deleteChannels, load, save, setChannels, type Channel, type Source, type SourceType } from './store';
+import {
+  deleteChannels,
+  deleteMovies,
+  load,
+  save,
+  setChannels,
+  setMovies,
+  type Channel,
+  type Movie,
+  type Source,
+  type SourceType,
+} from './store';
 
 export interface SourceInput {
   name?: string;
@@ -20,6 +35,7 @@ export interface SourceInput {
   username?: string;
   password?: string;
   tags?: string[];
+  movies?: boolean;
 }
 
 type Access = { url: string } | XtreamAccess;
@@ -72,6 +88,31 @@ export function accessFromInput(input: SourceInput): Access {
   throw new SourceError('Type de source inconnu');
 }
 
+interface Fetched {
+  channels: RawChannel[];
+  /** null : films non demandés, ou catalogue injoignable (les films déjà importés sont gardés) */
+  movies: RawMovie[] | null;
+  movieError?: string;
+}
+
+/** Lit la source : chaînes, et films si demandé */
+export async function fetchAll(type: SourceType, access: Access, withMovies: boolean): Promise<Fetched> {
+  const channels = await fetchRaw(type, access);
+  if (!withMovies) return { channels, movies: null };
+  if (type === 'm3u') return { channels, movies: m3uMovies(channels) };
+  const a = access as XtreamAccess;
+  try {
+    const [categories, vods] = await Promise.all([
+      fetchJson<{ category_id: string; category_name: string }[]>(xtreamApiUrl(a, 'get_vod_categories')),
+      fetchJson<Parameters<typeof xtreamMovies>[2]>(xtreamApiUrl(a, 'get_vod_streams')),
+    ]);
+    if (!Array.isArray(vods)) throw new SourceError('Liste des films Xtream illisible');
+    return { channels, movies: xtreamMovies(a, Array.isArray(categories) ? categories : [], vods) };
+  } catch (e) {
+    return { channels, movies: null, movieError: e instanceof SourceError ? e.message : 'Films illisibles' };
+  }
+}
+
 /** Récupère toutes les chaînes de la source (en direct seulement pour Xtream) */
 export async function fetchRaw(type: SourceType, access: Access): Promise<RawChannel[]> {
   if (type === 'xtream') {
@@ -106,12 +147,26 @@ export function hostOf(type: SourceType, access: Access): string {
 export interface Preview extends Omit<FilterResult, 'kept'> {
   kept: number;
   sample: string[];
+  /** Films gardés / total (si demandés) */
+  movies: { kept: number; total: number; error?: string } | null;
 }
 
 export async function preview(input: SourceInput): Promise<Preview> {
   const access = accessFromInput(input);
-  const result = filterChannels(await fetchRaw(input.type, access), normalizeTags(input.tags ?? []));
-  return { ...result, kept: result.kept.length, sample: result.kept.slice(0, 12).map((c) => c.name) };
+  const tags = normalizeTags(input.tags ?? []);
+  const fetched = await fetchAll(input.type, access, Boolean(input.movies));
+  const result = filterChannels(fetched.channels, tags);
+  const movies = fetched.movies ? filterMovies(fetched.movies, tags) : null;
+  return {
+    ...result,
+    kept: result.kept.length,
+    sample: result.kept.slice(0, 12).map((c) => c.name),
+    movies: movies
+      ? { kept: movies.kept.length, total: movies.total }
+      : input.movies
+        ? { kept: 0, total: 0, error: fetched.movieError }
+        : null,
+  };
 }
 
 const toChannels = (sourceId: string, raw: RawChannel[]): Channel[] =>
@@ -123,19 +178,41 @@ const toChannels = (sourceId: string, raw: RawChannel[]): Channel[] =>
     url: encrypt(c.url),
   }));
 
+const toMovies = (sourceId: string, raw: RawMovie[]): Movie[] =>
+  raw.map((m, i) => ({
+    id: `${sourceId}-m${i}`,
+    name: m.name,
+    group: m.group,
+    poster: m.logo,
+    year: m.year,
+    rating: m.rating,
+    url: encrypt(m.url),
+    ...(m.vodId ? { vodId: m.vodId } : {}),
+  }));
+
+/** Enregistre chaînes et films lus chez le fournisseur */
+function store(source: Source, fetched: Fetched) {
+  const result = filterChannels(fetched.channels, source.tags);
+  setChannels(source.id, toChannels(source.id, result.kept));
+  Object.assign(source, { channelCount: result.kept.length, totalCount: result.total, updatedAt: new Date().toISOString(), error: null });
+  if (!source.movies) {
+    deleteMovies(source.id);
+    source.movieCount = 0;
+  } else if (fetched.movies) {
+    const movies = filterMovies(fetched.movies, source.tags).kept;
+    setMovies(source.id, toMovies(source.id, movies));
+    source.movieCount = movies.length;
+  } else {
+    source.error = `Films non actualisés : ${fetched.movieError ?? 'catalogue injoignable'}`;
+  }
+}
+
 export const accessOf = (source: Source): Access => JSON.parse(decrypt(source.secret) ?? '{}');
 
 /** Relit la source chez le fournisseur et remplace ses chaînes */
 export async function refresh(source: Source): Promise<Source> {
   try {
-    const result = filterChannels(await fetchRaw(source.type, accessOf(source)), source.tags);
-    setChannels(source.id, toChannels(source.id, result.kept));
-    Object.assign(source, {
-      channelCount: result.kept.length,
-      totalCount: result.total,
-      updatedAt: new Date().toISOString(),
-      error: null,
-    });
+    store(source, await fetchAll(source.type, accessOf(source), Boolean(source.movies)));
   } catch (e) {
     source.error = e instanceof SourceError ? e.message : 'Erreur inattendue pendant l’actualisation';
     if (!(e instanceof SourceError)) console.error('Actualisation de la source', source.id, e);
@@ -159,11 +236,11 @@ export async function addSource(input: SourceInput): Promise<Source> {
     totalCount: 0,
     updatedAt: null,
     error: null,
+    movies: Boolean(input.movies),
+    movieCount: 0,
   };
   // Les chaînes sont lues avant l'enregistrement : une source qui ne répond pas n'est pas ajoutée
-  const result = filterChannels(await fetchRaw(source.type, access), source.tags);
-  setChannels(source.id, toChannels(source.id, result.kept));
-  Object.assign(source, { channelCount: result.kept.length, totalCount: result.total, updatedAt: new Date().toISOString() });
+  store(source, await fetchAll(source.type, access, Boolean(source.movies)));
   db.sources.push(source);
   save();
   return source;
@@ -172,6 +249,51 @@ export async function addSource(input: SourceInput): Promise<Source> {
 export function updateTags(source: Source, tags: string[]) {
   source.tags = normalizeTags(tags);
   save();
+}
+
+export function setMoviesEnabled(source: Source, enabled: boolean) {
+  source.movies = enabled;
+  save();
+}
+
+export interface MovieInfo {
+  plot: string;
+  genre: string;
+  duration: string;
+  director: string;
+  cast: string;
+  backdrop: string;
+  poster: string;
+}
+
+// Fiches détaillées Xtream : lues à la demande, gardées en mémoire (bornée)
+const infoCache = new Map<string, MovieInfo>();
+const firstString = (v: unknown) => (Array.isArray(v) ? String(v[0] ?? '') : typeof v === 'string' ? v : '');
+
+export async function movieInfo(source: Source, movie: Movie): Promise<MovieInfo | null> {
+  if (source.type !== 'xtream' || !movie.vodId) return null;
+  const cached = infoCache.get(movie.id);
+  if (cached) return cached;
+  const url = new URL(xtreamApiUrl(accessOf(source) as XtreamAccess, 'get_vod_info'));
+  url.searchParams.set('vod_id', String(movie.vodId));
+  try {
+    const data = await fetchJson<{ info?: Record<string, unknown> }>(url.toString());
+    const i = data?.info ?? {};
+    const info: MovieInfo = {
+      plot: String(i.plot ?? i.description ?? '').trim().slice(0, 2000),
+      genre: String(i.genre ?? '').trim(),
+      duration: String(i.duration ?? '').trim(),
+      director: String(i.director ?? '').trim().slice(0, 200),
+      cast: String(i.cast ?? i.actors ?? '').trim().slice(0, 300),
+      backdrop: firstString(i.backdrop_path),
+      poster: String(i.movie_image ?? i.cover_big ?? ''),
+    };
+    if (infoCache.size > 500) infoCache.delete(infoCache.keys().next().value!);
+    infoCache.set(movie.id, info);
+    return info;
+  } catch {
+    return null;
+  }
 }
 
 export function removeSource(id: string): boolean {
@@ -203,6 +325,8 @@ export const publicSource = (s: Source) => ({
   active: s.active,
   channelCount: s.channelCount,
   totalCount: s.totalCount,
+  movies: Boolean(s.movies),
+  movieCount: s.movieCount ?? 0,
   updatedAt: s.updatedAt,
   error: s.error,
 });

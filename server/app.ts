@@ -23,16 +23,18 @@ import { handleLogo, handleStream, logoPath, playPath, streamToken } from './pro
 import {
   activate,
   addSource,
+  movieInfo,
   preview,
   publicSource,
   refresh,
   removeSource,
+  setMoviesEnabled,
   SourceError,
   updateTags,
   type SourceInput,
 } from './sources';
 import { isSeparator } from './playlist';
-import { getChannels, load, pairings } from './store';
+import { getChannels, getMovies, load, pairings, type Movie } from './store';
 
 export interface AppOptions {
   /** Version affichée (config.yaml de l'add-on) */
@@ -49,7 +51,30 @@ const sourceInput = (body: Record<string, unknown>): SourceInput => ({
   username: str(body.username, 200),
   password: str(body.password, 200),
   tags: Array.isArray(body.tags) ? body.tags.filter((t): t is string => typeof t === 'string').slice(0, 20) : [],
+  movies: body.movies === true,
 });
+
+/** Format de lecture d'après l'extension : HLS, MPEG-TS, ou fichier (mp4, mkv… lu directement par <video>) */
+function kindOf(url: string, fallback: 'auto' | 'file') {
+  let pathname = url;
+  try {
+    pathname = new URL(url).pathname;
+  } catch {
+    /* garde l'URL brute */
+  }
+  return /\.m3u8?$/i.test(pathname) ? 'hls' : /\.(ts|flv)$/i.test(pathname) ? 'mpegts' : fallback;
+}
+
+// Recherche sans accents ni majuscules (« eté » trouve « Été »)
+const fold = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+const publicMovie = (m: Movie) => ({ id: m.id, name: m.name, group: m.group, poster: logoPath(m.poster), year: m.year, rating: m.rating });
+
+function findMovie(id: string) {
+  const source = load().sources.find((s) => id.startsWith(`${s.id}-m`));
+  const movie = source && getMovies(source.id).find((m) => m.id === id);
+  return source && movie ? { source, movie } : null;
+}
 
 const sendError = (res: Response, e: unknown) => {
   if (e instanceof SourceError) return res.status(422).json({ error: e.message });
@@ -180,16 +205,45 @@ export function createApp(options: AppOptions = {}) {
     const url = channel && decrypt(channel.url);
     if (!channel || !url) return res.status(404).json({ error: 'Chaîne introuvable' });
     const token = streamToken(req.viewer?.device?.id ?? 'admin');
-    let pathname = url;
-    try {
-      pathname = new URL(url).pathname;
-    } catch {
-      /* garde l'URL brute */
-    }
+    res.json({ url: playPath(token, url), kind: kindOf(url, 'auto') });
+  });
+
+  // --- Films ---
+  app.get('/api/movies', requireViewer, (req, res) => {
+    const source = load().sources.find((s) => s.active);
+    if (!source) return res.json({ source: null, groups: [], total: 0, movies: [] });
+    const all = getMovies(source.id).filter((m) => !isSeparator(m.name));
+    const counts = new Map<string, number>();
+    for (const m of all) counts.set(m.group, (counts.get(m.group) ?? 0) + 1);
+    const group = str(req.query.group, 200);
+    const q = fold(str(req.query.q, 100).trim());
+    const list = all.filter((m) => (q ? fold(m.name).includes(q) : !group || m.group === group));
+    const offset = Math.max(0, Number(req.query.offset) || 0);
+    const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 60));
     res.json({
-      url: playPath(token, url),
-      kind: /\.m3u8?$/i.test(pathname) ? 'hls' : /\.(ts|flv)$/i.test(pathname) ? 'mpegts' : 'auto',
+      source: publicSource(source),
+      groups: [...counts.entries()].map(([name, count]) => ({ name, count })),
+      total: list.length,
+      movies: list.slice(offset, offset + limit).map(publicMovie),
     });
+  });
+
+  app.get('/api/movies/:id', requireViewer, async (req, res) => {
+    const found = findMovie(String(req.params.id));
+    if (!found) return res.status(404).json({ error: 'Film introuvable' });
+    const info = await movieInfo(found.source, found.movie);
+    res.json({
+      ...publicMovie(found.movie),
+      ...(info ? { ...info, backdrop: logoPath(info.backdrop), poster: logoPath(info.poster) || logoPath(found.movie.poster) } : {}),
+    });
+  });
+
+  app.get('/api/movies/:id/play', requireViewer, (req, res) => {
+    const found = findMovie(String(req.params.id));
+    const url = found && decrypt(found.movie.url);
+    if (!url) return res.status(404).json({ error: 'Film introuvable' });
+    const token = streamToken(req.viewer?.device?.id ?? 'admin');
+    res.json({ url: playPath(token, url), kind: kindOf(url, 'file') });
   });
 
   app.get('/stream/:token/:ref', handleStream);
@@ -226,6 +280,13 @@ export function createApp(options: AppOptions = {}) {
     const source = findSource(req);
     if (!source) return res.status(404).json({ error: 'Source introuvable' });
     updateTags(source, sourceInput({ tags: req.body?.tags }).tags ?? []);
+    res.json(publicSource(await refresh(source)));
+  });
+
+  app.put('/api/sources/:id/movies', requireViewer, async (req, res) => {
+    const source = findSource(req);
+    if (!source) return res.status(404).json({ error: 'Source introuvable' });
+    setMoviesEnabled(source, req.body?.enabled === true);
     res.json(publicSource(await refresh(source)));
   });
 

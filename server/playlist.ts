@@ -61,6 +61,25 @@ export function isLive(url: string): boolean {
   return !VOD_EXT.test(pathname);
 }
 
+/** Film : chemin Xtream /movie/ ou fichier vidéo, hors séries */
+export function isMovie(url: string): boolean {
+  let pathname = url;
+  try {
+    pathname = new URL(url).pathname;
+  } catch {
+    /* URL brute */
+  }
+  if (/\/series\//i.test(pathname)) return false;
+  return /\/(movies?|vod)\//i.test(pathname) || VOD_EXT.test(pathname);
+}
+
+/** Année entre parenthèses ou en fin de titre (« Le Film (2019) », « Le Film - 2019 ») */
+export function splitYear(title: string): { title: string; year: string } {
+  // Sans parenthèses ni tiret, le nombre fait partie du titre (« Blade Runner 2049 »)
+  const m = title.match(/^(.*?)\s*(?:\(((?:19|20)\d{2})\)|\[((?:19|20)\d{2})\]|[-–]\s*((?:19|20)\d{2}))\s*$/);
+  return m && m[1].trim() ? { title: m[1].trim(), year: m[2] ?? m[3] ?? m[4] } : { title: title.trim(), year: '' };
+}
+
 /** Fausse chaîne servant de titre dans les playlists (« #### FRANCE VIP ####», « ===== SPORT ===== ») */
 const DECOR = '#=*~_\\-–—•|★☆►◄▶◀▬━─═<>';
 const SEPARATOR_START = new RegExp(`^[\\s${DECOR}]*[${DECOR}]{2,}`);
@@ -110,6 +129,28 @@ export function filterChannels(channels: RawChannel[], tags: string[]): FilterRe
   return { kept, total: channels.length, live: live.length, groups };
 }
 
+export interface RawMovie extends RawChannel {
+  year: string;
+  rating: string;
+  /** Identifiant Xtream (fiche détaillée via get_vod_info) */
+  vodId?: number;
+}
+
+/** Films gardés : même filtre par groupe que les chaînes, titres décoratifs exclus */
+export function filterMovies(movies: RawMovie[], tags: string[]) {
+  const all = movies.filter((m) => !isSeparator(m.name));
+  return { kept: all.filter((m) => matchesTags(m.group, tags)), total: all.length };
+}
+
+/** Films d'une playlist M3U (m3u_plus contient souvent tout le catalogue VOD) */
+export const m3uMovies = (channels: RawChannel[]): RawMovie[] =>
+  channels
+    .filter((c) => isMovie(c.url))
+    .map((c) => {
+      const { title, year } = splitYear(c.name);
+      return { ...c, name: title, year, rating: '' };
+    });
+
 // --- Xtream Codes ---
 
 export interface XtreamAccess {
@@ -156,6 +197,38 @@ export function xtreamChannels(a: XtreamAccess, categories: XtreamCategory[], st
     logo: s.stream_icon || '',
     url: xtreamStreamUrl(a, s.stream_id),
   }));
+}
+
+interface XtreamVod {
+  stream_id: number;
+  name: string;
+  stream_icon?: string;
+  category_id: string | number | null;
+  container_extension?: string;
+  rating?: string | number;
+  year?: string | number;
+}
+
+export function xtreamMovieUrl(a: XtreamAccess, id: number | string, ext = 'mp4'): string {
+  const e = /^[a-z0-9]{2,5}$/i.test(ext) ? ext : 'mp4';
+  return `${xtreamBase(a.server)}/movie/${encodeURIComponent(a.username)}/${encodeURIComponent(a.password)}/${id}.${e}`;
+}
+
+export function xtreamMovies(a: XtreamAccess, categories: XtreamCategory[], vods: XtreamVod[]): RawMovie[] {
+  const names = new Map(categories.map((c) => [String(c.category_id), c.category_name]));
+  return vods.map((v) => {
+    const { title, year } = splitYear(v.name?.trim() || `Film ${v.stream_id}`);
+    const rating = Number(v.rating);
+    return {
+      name: title,
+      year: String(v.year ?? '').match(/\d{4}/)?.[0] ?? year,
+      rating: rating > 0 ? rating.toFixed(1).replace('.0', '') : '',
+      group: names.get(String(v.category_id)) ?? '',
+      logo: v.stream_icon || '',
+      url: xtreamMovieUrl(a, v.stream_id, v.container_extension),
+      vodId: v.stream_id,
+    };
+  });
 }
 
 // --- HLS ---

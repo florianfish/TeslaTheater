@@ -5,6 +5,9 @@ import AdminLogin from './screens/AdminLogin';
 import Approve from './screens/Approve';
 import Devices from './screens/Devices';
 import Home from './screens/Home';
+import MovieDetail from './screens/MovieDetail';
+import MoviePlayer from './screens/MoviePlayer';
+import Movies from './screens/Movies';
 import Pairing from './screens/Pairing';
 import Pin from './screens/Pin';
 import Player from './screens/Player';
@@ -63,6 +66,12 @@ export default function App() {
   if (me.locked) return <Pin me={me} onUnlocked={refreshMe} />;
 
   if (route.path.startsWith('/chaine/')) return <Player id={decodeURIComponent(route.path.slice(8))} />;
+  if (route.path === '/films') return <Movies me={me} />;
+  const film = route.path.match(/^\/film\/([^/]+)(\/lecture)?$/);
+  if (film) {
+    const id = decodeURIComponent(film[1]);
+    return film[2] ? <MoviePlayer key={id} id={id} start={Number(route.params.get('t')) || 0} /> : <MovieDetail id={id} />;
+  }
   if (route.path === '/sources') return <Sources />;
   if (route.path === '/appareils') return <Devices me={me} onChange={refreshMe} />;
   return <Home me={me} />;

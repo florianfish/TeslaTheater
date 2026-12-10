@@ -2,9 +2,11 @@
 
 Guide pour les agents IA et les développeurs qui interviennent sur ce dépôt.
 
-## Périmètre (v1)
+## Périmètre
 
-- Chaînes **TV en direct** uniquement. Les films et séries sont filtrés : `isLive` côté M3U, et pour Xtream seul `get_live_streams` est appelé.
+- Chaînes **TV en direct** (`isLive` côté M3U, `get_live_streams` pour Xtream).
+- **Films (VOD)**, si la source a l'option `movies` : `isMovie` côté M3U, `get_vod_categories` / `get_vod_streams` pour Xtream, fiche `get_vod_info` lue à la demande. Stockés chiffrés dans `/data/movies/<source>.json`, servis page par page (`/api/movies`). Les fichiers passent par le même relais (plages `Range` transmises).
+- **Pas de séries** : `get_series*` n'est jamais appelé.
 - **Pas de guide des programmes (EPG)** : choix explicite.
 - Filtre par pays : par préfixe de groupe (`matchesTags`). `FR` garde « FR| SPORT » mais pas « FRANCE » ni « FRENCH » : il faut un séparateur après le préfixe.
 

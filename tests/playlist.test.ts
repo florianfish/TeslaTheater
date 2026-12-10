@@ -2,13 +2,16 @@ import { describe, expect, it } from 'vitest';
 import {
   filterChannels,
   isLive,
+  isMovie,
   isSeparator,
   matchesTags,
   normalizeGroup,
   normalizeTags,
   parseM3u,
   rewriteHls,
+  splitYear,
   xtreamChannels,
+  xtreamMovieUrl,
   xtreamStreamUrl,
 } from '../server/playlist';
 
@@ -156,5 +159,28 @@ describe('rewriteHls', () => {
       '',
       '[https://cdn/x.ts]',
     ]);
+  });
+});
+
+describe('films', () => {
+  it('reconnaît les films, pas les séries ni le direct', () => {
+    expect(isMovie('http://s.tld/movie/u/p/1.mp4')).toBe(true);
+    expect(isMovie('http://s.tld/files/Film.mkv')).toBe(true);
+    expect(isMovie('http://s.tld/series/u/p/1.mp4')).toBe(false);
+    expect(isMovie('http://s.tld/live/u/p/1.m3u8')).toBe(false);
+  });
+
+  it("sépare l'année du titre", () => {
+    expect(splitYear('Le Film (2019)')).toEqual({ title: 'Le Film', year: '2019' });
+    expect(splitYear('Le Film - 2021')).toEqual({ title: 'Le Film', year: '2021' });
+    expect(splitYear('2012')).toEqual({ title: '2012', year: '' });
+    expect(splitYear('Blade Runner 2049')).toEqual({ title: 'Blade Runner 2049', year: '' });
+    expect(splitYear('Dune [2021]')).toEqual({ title: 'Dune', year: '2021' });
+  });
+
+  it('URL Xtream du fichier avec son extension', () => {
+    const a = { server: 's.tld:8080', username: 'u', password: 'p w' };
+    expect(xtreamMovieUrl(a, 5, 'mkv')).toBe('http://s.tld:8080/movie/u/p%20w/5.mkv');
+    expect(xtreamMovieUrl(a, 5, '../x')).toBe('http://s.tld:8080/movie/u/p%20w/5.mp4');
   });
 });

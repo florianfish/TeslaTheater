@@ -1,5 +1,11 @@
 # Changelog
 
+## À venir
+
+- Le message « Connexion au flux perdue » ne s'affiche plus pendant que la vidéo joue : seulement si l'image reste figée plus de 4 secondes, et il disparaît dès qu'elle repart.
+- Lecteur plus tolérant aux coupures passagères du fournisseur (jusqu'à 6 nouveaux essais avant d'abandonner).
+- Journal de l'add-on : les coupures côté fournisseur IPTV sont notées (« Relais : serveur.tld a répondu 509 »), sans adresse complète ni identifiants.
+
 ## 1.0.1
 
 - Téléphone : lecteur adapté au portrait et au paysage (barres compactes, titre lisible, boutons en icônes) ; la liste des chaînes s'ouvre et se ferme avec un bouton au lieu de couvrir la vidéo.

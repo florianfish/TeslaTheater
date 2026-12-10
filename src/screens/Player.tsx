@@ -13,7 +13,7 @@ interface PlayInfo {
 
 type Stop = () => void;
 
-async function startMpegts(video: HTMLVideoElement, url: string, onError: (m: string) => void): Promise<Stop> {
+async function startMpegts(video: HTMLVideoElement, url: string, onError: (m: string, soft?: boolean) => void): Promise<Stop> {
   const { default: mpegts } = await import('mpegts.js');
   if (!mpegts.isSupported()) {
     onError('Ce navigateur ne sait pas lire ce format de flux.');
@@ -21,7 +21,7 @@ async function startMpegts(video: HTMLVideoElement, url: string, onError: (m: st
   }
   const player = mpegts.createPlayer({ type: 'mpegts', isLive: true, url: new URL(url, window.location.href).toString() });
   player.attachMediaElement(video);
-  player.on(mpegts.Events.ERROR, () => onError('Flux interrompu ou illisible.'));
+  player.on(mpegts.Events.ERROR, () => onError('Flux interrompu ou illisible.', true));
   player.load();
   return () => player.destroy();
 }
@@ -29,7 +29,7 @@ async function startMpegts(video: HTMLVideoElement, url: string, onError: (m: st
 function startHls(
   video: HTMLVideoElement,
   url: string,
-  onError: (m: string) => void,
+  onError: (m: string, soft?: boolean) => void,
   onNotHls: () => void,
   onLevels: (hls: Hls) => void,
   onRecovered: () => void,
@@ -38,7 +38,17 @@ function startHls(
     video.src = url; // lecture HLS native (Safari)
     return () => video.removeAttribute('src');
   }
-  const hls = new Hls({ lowLatencyMode: false, backBufferLength: 30, maxBufferLength: 20 });
+  // Fournisseurs IPTV souvent capricieux : plus de nouveaux essais avant de déclarer le flux perdu
+  const retry = { maxNumRetry: 6, retryDelayMs: 1000, maxRetryDelayMs: 8000 };
+  const policy = { default: { maxTimeToFirstByteMs: 15_000, maxLoadTimeMs: 30_000, timeoutRetry: retry, errorRetry: retry } };
+  const hls = new Hls({
+    lowLatencyMode: false,
+    backBufferLength: 30,
+    maxBufferLength: 30,
+    manifestLoadPolicy: policy,
+    playlistLoadPolicy: policy,
+    fragLoadPolicy: policy,
+  });
   hls.on(Hls.Events.MANIFEST_PARSED, () => onLevels(hls));
   hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, () => onLevels(hls));
   // Le flux repart (souvent sans nouvel événement « playing ») : on efface le message
@@ -47,7 +57,7 @@ function startHls(
     if (!data.fatal) return;
     if (data.details === Hls.ErrorDetails.MANIFEST_PARSING_ERROR) return onNotHls();
     if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
-      onError('Connexion au flux perdue, nouvel essai…');
+      onError('Connexion au flux perdue, nouvel essai…', true);
       setTimeout(() => hls.startLoad(), 2000);
     } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
       hls.recoverMediaError();
@@ -74,6 +84,9 @@ export default function Player({ id }: { id: string }) {
   const [showList, setShowList] = useState(() => window.innerWidth >= 1024 && window.innerHeight >= 600);
   const [, setTick] = useState(0);
   const hideTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  // Coupures passagères : message affiché seulement si l'image reste figée
+  const lastProgress = useRef(Date.now());
+  const softError = useRef('');
 
   const tags = data?.source?.tags ?? [];
   const channel = data?.channels.find((c) => c.id === id);
@@ -98,6 +111,8 @@ export default function Player({ id }: { id: string }) {
     let stop: Stop = () => {};
     let cancelled = false;
     setError('');
+    softError.current = '';
+    lastProgress.current = Date.now();
     setHls(null);
 
     const play = () =>
@@ -111,7 +126,10 @@ export default function Player({ id }: { id: string }) {
     api<PlayInfo>(`api/channels/${encodeURIComponent(id)}/play`)
       .then(async ({ url, kind }) => {
         if (cancelled) return;
-        const fail = (m: string) => setError(m);
+        const fail = (m: string, soft = false) => {
+          if (soft) softError.current = m;
+          else setError(m);
+        };
         if (kind === 'mpegts') {
           stop = await startMpegts(video, url, fail);
         } else {
@@ -128,7 +146,9 @@ export default function Player({ id }: { id: string }) {
               setHls(h);
               setTick((t) => t + 1);
             },
-            () => setError(''),
+            () => {
+              softError.current = '';
+            },
           );
         }
         play();
@@ -140,6 +160,18 @@ export default function Player({ id }: { id: string }) {
       stop();
     };
   }, [id, showOverlay]);
+
+  // Toutes les secondes : message de coupure seulement si la vidéo ne progresse plus depuis 4 s
+  useEffect(() => {
+    const timer = setInterval(() => {
+      const video = videoRef.current;
+      const stalled = !!video && !video.paused && Date.now() - lastProgress.current > 4000;
+      if (stalled && softError.current) setError(softError.current);
+      else if (stalled) setError('Chargement du flux…');
+      else setError((e) => (e === softError.current || e === 'Chargement du flux…' || e.startsWith('Connexion') ? '' : e));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, []);
 
   const togglePlay = () => {
     const v = videoRef.current!;
@@ -181,7 +213,13 @@ export default function Player({ id }: { id: string }) {
         autoPlay
         onPlay={() => setPaused(false)}
         onPause={() => setPaused(true)}
-        onPlaying={() => setError('')}
+        onTimeUpdate={() => {
+          lastProgress.current = Date.now();
+        }}
+        onPlaying={() => {
+          lastProgress.current = Date.now();
+          softError.current = '';
+        }}
       />
 
       {error && (

@@ -34,6 +34,21 @@ export const playPath = (token: string, upstreamUrl: string) => `stream/${token}
 /** Logo relayé : beaucoup de fournisseurs servent leurs logos en http:// (bloqués en HTTPS) */
 export const logoPath = (logoUrl: string) => (/^https?:\/\//i.test(logoUrl) ? `logo/${encrypt(logoUrl)}` : '');
 
+// Journal des coupures côté fournisseur (hôte seulement : jamais d'identifiants), au plus une ligne par minute et par hôte
+const lastLog = new Map<string, number>();
+function logUpstream(upstream: string, what: string) {
+  let host = '?';
+  try {
+    host = new URL(upstream).host;
+  } catch {
+    /* URL illisible */
+  }
+  const now = Date.now();
+  if (now - (lastLog.get(host) ?? 0) < 60_000) return;
+  lastLog.set(host, now);
+  console.warn(`Relais : ${host} ${what}`);
+}
+
 async function pipe(req: Request, res: Response, upstream: string, rewrite?: (abs: string) => string) {
   const controller = new AbortController();
   res.on('close', () => controller.abort());
@@ -47,11 +62,14 @@ async function pipe(req: Request, res: Response, upstream: string, rewrite?: (ab
       redirect: 'follow',
       signal: controller.signal,
     });
-  } catch {
+  } catch (e) {
+    if (controller.signal.aborted) return; // le lecteur a abandonné la requête (zapping)
+    logUpstream(upstream, `injoignable (${(e as Error).message})`);
     if (!res.headersSent) res.status(502).json({ error: 'Serveur IPTV injoignable' });
     return;
   }
   if (!up.ok && up.status !== 206) {
+    logUpstream(upstream, `a répondu ${up.status}`);
     res.status(up.status === 404 ? 404 : 502).json({ error: `Le serveur IPTV a répondu ${up.status}` });
     return;
   }
@@ -79,7 +97,10 @@ async function pipe(req: Request, res: Response, upstream: string, rewrite?: (ab
   }
   if (!up.body) return res.end();
   Readable.fromWeb(up.body as never)
-    .on('error', () => res.destroy())
+    .on('error', (e) => {
+      if (!controller.signal.aborted) logUpstream(upstream, `coupure pendant l'envoi (${e.message})`);
+      res.destroy();
+    })
     .pipe(res);
 }
 

@@ -91,10 +91,10 @@ describe('filtre par pays', () => {
 });
 
 describe('Xtream', () => {
-  const access = { server: 'serveur.tld:8080/', username: 'moi', password: 'p@ss' };
+  const access = { server: 'serveur.tld:8080/', username: 'moi', password: 'a@b' };
 
   it('construit des URL HLS', () => {
-    expect(xtreamStreamUrl(access, 42)).toBe('http://serveur.tld:8080/live/moi/p%40ss/42.m3u8');
+    expect(xtreamStreamUrl(access, 42)).toBe('http://serveur.tld:8080/live/moi/a%40b/42.m3u8');
   });
 
   it('rattache les catégories', () => {

@@ -4,14 +4,20 @@ import path from 'path';
 import type { AddressInfo } from 'net';
 import type { Server } from 'http';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { startFakeIptv } from './fake-iptv';
+import { randomBytes } from 'crypto';
+import { FAKE_PASS, startFakeIptv } from './fake-iptv';
+
+// Valeurs jetables générées à chaque exécution
+const ADMIN_PW = randomBytes(16).toString('hex');
+const WRONG = randomBytes(8).toString('hex');
+const URL_MARKER = randomBytes(8).toString('hex');
 
 // DATA_DIR et options avant le chargement du serveur
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tiptv-api-'));
 process.env.DATA_DIR = dataDir;
 fs.writeFileSync(
   path.join(dataDir, 'options.json'),
-  JSON.stringify({ admin_password: 'mot-de-passe-admin', pin_code: '2468', session_days: 90, lock_minutes: 30 }),
+  JSON.stringify({ admin_password: ADMIN_PW, pin_code: '2468', session_days: 90, lock_minutes: 30 }),
 );
 
 let server: Server;
@@ -89,13 +95,13 @@ describe('accès refusé sans jumelage', () => {
 
 describe('administrateur', () => {
   it('refuse un mauvais mot de passe', async () => {
-    const r = await admin.call('/api/admin/login', { body: { password: 'faux' } });
+    const r = await admin.call('/api/admin/login', { body: { password: WRONG } });
     expect(r.status).toBe(401);
     expect(admin.jar.size).toBe(0);
   });
 
   it('se connecte avec un cookie HttpOnly', async () => {
-    const r = await admin.call('/api/admin/login', { body: { password: 'mot-de-passe-admin' } });
+    const r = await admin.call('/api/admin/login', { body: { password: ADMIN_PW } });
     expect(r.status).toBe(200);
     expect(r.cookies[0]).toMatch(/tiptv_admin=.+HttpOnly; SameSite=Lax/);
     expect((await admin.call('/api/me')).body.role).toBe('admin');
@@ -161,12 +167,12 @@ describe('sources', () => {
 
   it('Xtream : identifiants refusés, puis acceptés', async () => {
     const wrong = await car.call('/api/sources', {
-      body: { type: 'xtream', server: iptv.base, username: 'u', password: 'faux', tags: ['FR'] },
+      body: { type: 'xtream', server: iptv.base, username: 'u', password: WRONG, tags: ['FR'] },
     });
     expect(wrong.status).toBe(422);
     expect(wrong.body.error).toMatch(/refusés/);
     const ok = await car.call('/api/sources', {
-      body: { type: 'xtream', name: 'Abonnement', server: iptv.base, username: 'u', password: 'secret', tags: ['FR', 'FRANCE'] },
+      body: { type: 'xtream', name: 'Abonnement', server: iptv.base, username: 'u', password: FAKE_PASS, tags: ['FR', 'FRANCE'] },
     });
     expect(ok.status).toBe(201);
     expect(ok.body).toMatchObject({ name: 'Abonnement', type: 'xtream', active: true, channelCount: 2, totalCount: 3 });
@@ -176,14 +182,14 @@ describe('sources', () => {
 
   it('ajoute une M3U ; aucune URL ni identifiant ne ressort', async () => {
     const r = await car.call('/api/sources', {
-      body: { type: 'm3u', name: 'Ma playlist', url: `${iptv.base}/playlist.m3u?password=topsecret`, tags: ['fr', 'france'] },
+      body: { type: 'm3u', name: 'Ma playlist', url: `${iptv.base}/playlist.m3u?key=${URL_MARKER}`, tags: ['fr', 'france'] },
     });
     expect(r.status).toBe(201);
     expect(r.body).toMatchObject({ active: false, channelCount: 3, tags: ['FR', 'FRANCE'] });
     const list = await car.call('/api/sources');
-    expect(JSON.stringify(list.body)).not.toMatch(/topsecret|secret"|playlist\.m3u/);
+    expect(JSON.stringify(list.body)).not.toMatch(new RegExp(`${URL_MARKER}|${FAKE_PASS}|playlist\\.m3u`));
     const onDisk = fs.readFileSync(path.join(dataDir, 'store.json'), 'utf-8') + fs.readdirSync(path.join(dataDir, 'channels')).map((f) => fs.readFileSync(path.join(dataDir, 'channels', f), 'utf-8')).join('');
-    expect(onDisk).not.toMatch(/topsecret|\/live\/u\/secret/);
+    expect(onDisk).not.toMatch(new RegExp(`${URL_MARKER}|${FAKE_PASS}`));
   });
 
   it('change de source active et modifie le filtre', async () => {

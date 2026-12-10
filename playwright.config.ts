@@ -1,4 +1,8 @@
+import { randomBytes } from 'crypto';
 import { defineConfig, devices } from '@playwright/test';
+
+// Mot de passe administrateur jetable : généré une fois, transmis au serveur de test et aux tests
+process.env.E2E_ADMIN_PASSWORD ??= randomBytes(16).toString('hex');
 
 const PORT = 3199;
 
@@ -20,7 +24,7 @@ export default defineConfig({
   webServer: {
     command: 'node e2e/serve.mjs',
     url: `http://localhost:${PORT}/api/health`,
-    env: { PORT: String(PORT) },
+    env: { PORT: String(PORT), E2E_ADMIN_PASSWORD: process.env.E2E_ADMIN_PASSWORD },
     reuseExistingServer: !process.env.CI,
   },
 });

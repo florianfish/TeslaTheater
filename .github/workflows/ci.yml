@@ -65,7 +65,9 @@ jobs:
 
       - name: Démarrer et vérifier le conteneur
         run: |
-          mkdir -p data && echo '{"admin_password":"mot-de-passe-ci","pin_code":"2468"}' > data/options.json && chmod -R 777 data
+          # Mot de passe jetable, généré à chaque exécution
+          ADMIN_PW=$(openssl rand -hex 16)
+          mkdir -p data && jq -n --arg pw "$ADMIN_PW" '{admin_password: $pw, pin_code: "2468"}' > data/options.json && chmod -R 777 data
           docker run -d --name tiptv -p 3000:3000 -v "$PWD/data:/data" tesla-iptv:ci
           for i in $(seq 1 30); do curl -sf http://localhost:3000/api/health && break; sleep 1; done
           test "$(curl -s http://localhost:3000/api/health | jq -r .version)" = "$(yq -r .version tesla-iptv/config.yaml)"
@@ -74,8 +76,8 @@ jobs:
           test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:3000/api/channels)" = "401"
           test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:3000/api/sources)" = "401"
           # Mot de passe administrateur lu dans options.json
-          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{"password":"faux"}' http://localhost:3000/api/admin/login)" = "401"
-          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{"password":"mot-de-passe-ci"}' http://localhost:3000/api/admin/login)" = "200"
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{"password":"incorrect"}' http://localhost:3000/api/admin/login)" = "401"
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d "$(jq -n --arg pw "$ADMIN_PW" '{password: $pw}')" http://localhost:3000/api/admin/login)" = "200"
           # Clé de chiffrement créée dans le dossier persistant
           test -s data/secret.key
 

@@ -1,7 +1,12 @@
+import { randomBytes } from 'crypto';
 import http from 'http';
 import type { AddressInfo } from 'net';
 
-// Faux fournisseur IPTV : playlist M3U, API Xtream et flux HLS, pour tester sans réseau
+// Faux fournisseur IPTV : playlist M3U, API Xtream et flux HLS, pour tester sans réseau.
+// Identifiants jetables, générés à chaque exécution.
+export const FAKE_USER = 'u';
+export const FAKE_PASS = randomBytes(12).toString('hex');
+
 export async function startFakeIptv() {
   let base = '';
   const requests: string[] = [];
@@ -37,7 +42,7 @@ export async function startFakeIptv() {
     if (url.pathname === '/not-a-playlist') return send(200, 'text/html', '<html>Nope</html>');
 
     if (url.pathname === '/player_api.php') {
-      if (url.searchParams.get('password') !== 'secret') return send(200, 'application/json', JSON.stringify({ user_info: { auth: 0 } }));
+      if (url.searchParams.get('password') !== FAKE_PASS) return send(200, 'application/json', JSON.stringify({ user_info: { auth: 0 } }));
       const action = url.searchParams.get('action');
       if (!action) return send(200, 'application/json', JSON.stringify({ user_info: { auth: 1, status: 'Active' } }));
       if (action === 'get_live_categories') {

@@ -11,7 +11,7 @@ test('jumelage par QR, code PIN puis accueil', async ({ page, browser }) => {
   // 2. Le téléphone de l'administrateur ouvre le lien du QR code, se connecte et autorise
   const phone = await browser.newPage({ viewport: { width: 390, height: 844 } });
   await phone.goto(`./#/approuver?code=${code}`);
-  await phone.getByLabel('Mot de passe').fill('admin-e2e');
+  await phone.getByLabel('Mot de passe').fill(process.env.E2E_ADMIN_PASSWORD!);
   await phone.getByRole('button', { name: 'Se connecter' }).click();
   await expect(phone.getByLabel('Code de vérification')).toHaveValue(code);
   await phone.getByRole('button', { name: 'Autoriser' }).click();

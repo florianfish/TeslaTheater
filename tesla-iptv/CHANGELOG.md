@@ -1,6 +1,6 @@
 # Changelog
 
-## À venir
+## 1.0.1
 
 - Téléphone : lecteur adapté au portrait et au paysage (barres compactes, titre lisible, boutons en icônes) ; la liste des chaînes s'ouvre et se ferme avec un bouton au lieu de couvrir la vidéo.
 - Téléphone : menu en bas de l'écran d'accueil en portrait, liste des appareils et des sources plus lisibles.

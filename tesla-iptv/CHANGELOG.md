@@ -1,6 +1,6 @@
 # Changelog
 
-## À venir
+## 1.0.2
 
 - Le message « Connexion au flux perdue » ne s'affiche plus pendant que la vidéo joue : seulement si l'image reste figée plus de 4 secondes, et il disparaît dès qu'elle repart.
 - Lecteur plus tolérant aux coupures passagères du fournisseur (jusqu'à 6 nouveaux essais avant d'abandonner).

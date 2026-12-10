@@ -17,8 +17,11 @@ function Nav({ current }: { current: string }) {
     { label: 'Réglages', href: '#/appareils', icon: Settings },
   ];
   return (
-    <nav aria-label="Navigation principale" className="flex w-28 shrink-0 flex-col items-center gap-2 bg-panel py-6">
-      <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-accent" aria-hidden="true">
+    <nav
+      aria-label="Navigation principale"
+      className="flex h-[76px] w-full shrink-0 flex-row items-center justify-around bg-panel sm:h-auto sm:w-28 sm:flex-col sm:justify-start sm:gap-2 sm:py-6"
+    >
+      <div className="mb-4 hidden h-14 w-14 items-center justify-center rounded-2xl bg-accent sm:flex" aria-hidden="true">
         <Tv size={28} />
       </div>
       {items.map(({ label, href, icon: Icon }) => (
@@ -26,7 +29,7 @@ function Nav({ current }: { current: string }) {
           key={label}
           href={href}
           aria-current={current === label ? 'page' : undefined}
-          className={`flex h-20 w-[88px] flex-col items-center justify-center gap-1.5 rounded-2xl text-[14px] font-medium ${
+          className={`flex h-16 w-20 flex-col items-center justify-center gap-1 rounded-2xl text-[13px] font-medium sm:h-20 sm:w-[88px] sm:gap-1.5 sm:text-[14px] ${
             current === label ? 'bg-line text-white' : 'text-[#8A909B]'
           }`}
         >
@@ -73,20 +76,20 @@ export default function Home({ me }: { me: Me }) {
   });
 
   return (
-    <div className="flex h-full overflow-hidden">
+    <div className="flex h-full flex-col-reverse overflow-hidden sm:flex-row">
       <Nav current={group === FAVORITES ? 'Favoris' : 'Live TV'} />
-      <main className="flex min-w-0 flex-1 flex-col gap-5 overflow-y-auto px-8 py-6">
+      <main className="flex min-h-0 min-w-0 flex-1 flex-col gap-5 overflow-y-auto px-4 py-5 sm:px-8 sm:py-6">
         <header className="flex flex-wrap items-center gap-4">
-          <h1 className="m-0 text-[32px] font-bold tracking-tight">Live TV</h1>
+          <h1 className="m-0 text-[28px] font-bold tracking-tight sm:text-[32px]">Live TV</h1>
           {data?.source && (
-            <a href="#/sources" className="flex h-[52px] items-center gap-2.5 rounded-full bg-chip px-5 text-[17px] font-medium text-[#F2F3F5]">
+            <a href="#/sources" className="flex h-[52px] min-w-0 items-center gap-2.5 rounded-full bg-chip px-5 text-[17px] font-medium whitespace-nowrap text-[#F2F3F5]">
               <span className="h-2.5 w-2.5 rounded-full bg-ok" aria-hidden="true" />
               {data.source.name} · {fmtCount(data.source.channelCount)} chaînes
               <ChevronDown size={18} aria-hidden="true" />
             </a>
           )}
           <div className="flex-1" />
-          <label className="flex h-[52px] w-80 max-w-full items-center gap-3 rounded-full bg-chip px-5 text-muted">
+          <label className="flex h-[52px] w-full items-center sm:w-80 gap-3 rounded-full bg-chip px-5 text-muted">
             <Search size={22} aria-hidden="true" />
             <span className="sr-only">Rechercher une chaîne</span>
             <input
@@ -97,7 +100,7 @@ export default function Home({ me }: { me: Me }) {
               className="min-w-0 flex-1 border-0 bg-transparent text-[17px] text-[#F2F3F5] outline-none"
             />
           </label>
-          <span className="text-xl font-semibold text-muted">{clock}</span>
+          <span className="hidden text-xl font-semibold text-muted sm:inline">{clock}</span>
         </header>
 
         {error && <Message>{error}</Message>}
@@ -137,7 +140,7 @@ export default function Home({ me }: { me: Me }) {
                 <h2 id="h-recent" className="m-0 text-xl font-semibold text-muted">
                   Reprendre
                 </h2>
-                <div className="grid grid-cols-3 gap-4">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 sm:gap-4">
                   {recent.map((c) => (
                     <a key={c.id} href={`#/chaine/${encodeURIComponent(c.id)}`} className="flex h-24 items-center gap-4 rounded-2xl bg-card px-5 text-[#F2F3F5]">
                       <ChannelLogo name={c.name} logo={c.logo} size={60} />
@@ -155,7 +158,7 @@ export default function Home({ me }: { me: Me }) {
               <h2 id="h-channels" className="m-0 text-xl font-semibold text-muted">
                 {q ? `Résultats pour « ${query.trim()} »` : group} · {fmtCount(visible.length)} chaînes
               </h2>
-              <div className="grid grid-cols-[repeat(auto-fill,minmax(230px,1fr))] gap-4 pb-6">
+              <div className="grid grid-cols-[repeat(auto-fill,minmax(230px,1fr))] gap-3 pb-6 sm:gap-4">
                 {visible.map((c) => (
                   <a
                     key={c.id}

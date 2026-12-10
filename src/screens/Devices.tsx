@@ -69,7 +69,7 @@ export default function Devices({ me, onChange }: { me: Me; onChange: () => void
     : [];
 
   return (
-    <main className="flex min-h-full flex-wrap gap-8 p-8">
+    <main className="flex min-h-full flex-wrap gap-6 p-4 sm:gap-8 sm:p-8">
       <section aria-labelledby="h-dev" className="flex min-w-[min(100%,520px)] flex-1 flex-col gap-4">
         <div className="flex flex-wrap items-center gap-4">
           <BackButton />
@@ -86,11 +86,11 @@ export default function Devices({ me, onChange }: { me: Me; onChange: () => void
         {devices.map((d) => {
           const Icon = iconFor(d.name);
           return (
-            <div key={d.id} className="flex items-center gap-4 rounded-[18px] bg-card px-5 py-4">
+            <div key={d.id} className="flex flex-wrap items-center gap-4 rounded-[18px] bg-card px-5 py-4">
               <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-[14px] bg-line text-soft">
                 <Icon size={28} aria-hidden="true" />
               </span>
-              <span className="flex min-w-0 flex-1 flex-col gap-1.5">
+              <span className="flex min-w-[200px] flex-1 flex-col gap-1.5">
                 <span className="flex items-center gap-2.5 text-[19px] font-semibold">
                   {d.name}
                   {d.current && <span className="rounded-lg bg-[#163D2B] px-2.5 py-0.5 text-[13px] font-bold text-ok">CET APPAREIL</span>}
@@ -100,7 +100,7 @@ export default function Devices({ me, onChange }: { me: Me; onChange: () => void
                   {daysUntil(d.expiresAt)} jours
                 </span>
               </span>
-              <Button variant="danger" onClick={() => revoke(d)}>
+              <Button variant="danger" onClick={() => revoke(d)} className="ml-auto">
                 Révoquer
               </Button>
             </div>

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Hls from 'hls.js';
-import { ChevronDown, ChevronLeft, ChevronUp, Maximize, Pause, Play, Star, Volume2 } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronUp, List, Maximize, Pause, Play, Star, Volume2 } from 'lucide-react';
 import { api, type ChannelInfo } from '../api';
 import { getFavorites, pushRecent, toggleFavorite } from '../favorites';
 import { ChannelLogo } from '../ui';
@@ -32,6 +32,7 @@ function startHls(
   onError: (m: string) => void,
   onNotHls: () => void,
   onLevels: (hls: Hls) => void,
+  onRecovered: () => void,
 ): Stop {
   if (!Hls.isSupported()) {
     video.src = url; // lecture HLS native (Safari)
@@ -40,6 +41,8 @@ function startHls(
   const hls = new Hls({ lowLatencyMode: false, backBufferLength: 30, maxBufferLength: 20 });
   hls.on(Hls.Events.MANIFEST_PARSED, () => onLevels(hls));
   hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, () => onLevels(hls));
+  // Le flux repart (souvent sans nouvel événement « playing ») : on efface le message
+  hls.on(Hls.Events.FRAG_BUFFERED, onRecovered);
   hls.on(Hls.Events.ERROR, (_e, data) => {
     if (!data.fatal) return;
     if (data.details === Hls.ErrorDetails.MANIFEST_PARSING_ERROR) return onNotHls();
@@ -67,6 +70,8 @@ export default function Player({ id }: { id: string }) {
   const [overlay, setOverlay] = useState(true);
   const [favorite, setFavorite] = useState(() => getFavorites().includes(id));
   const [hls, setHls] = useState<Hls | null>(null);
+  // Liste de zapping ouverte d'office seulement sur un grand écran (Tesla, tablette)
+  const [showList, setShowList] = useState(() => window.innerWidth >= 1024 && window.innerHeight >= 600);
   const [, setTick] = useState(0);
   const hideTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
@@ -123,6 +128,7 @@ export default function Player({ id }: { id: string }) {
               setHls(h);
               setTick((t) => t + 1);
             },
+            () => setError(''),
           );
         }
         play();
@@ -179,38 +185,46 @@ export default function Player({ id }: { id: string }) {
       />
 
       {error && (
-        <p role="alert" className="absolute top-1/2 left-1/2 m-0 -translate-x-1/2 -translate-y-1/2 rounded-2xl bg-black/80 px-6 py-4 text-lg">
+        <p role="alert" className="absolute top-1/2 left-1/2 m-0 max-w-[90%] -translate-x-1/2 -translate-y-1/2 rounded-2xl bg-black/80 px-5 py-3 text-center text-base lg:text-lg">
           {error}
         </p>
       )}
 
-      {muted && (
+      {muted && !(showList && window.innerWidth < 1024) && (
         <button
           type="button"
           onClick={() => {
             videoRef.current!.muted = false;
             setMuted(false);
           }}
-          className="absolute top-36 left-1/2 flex h-16 -translate-x-1/2 items-center gap-3 rounded-2xl bg-accent px-6 text-lg font-bold text-white"
+          className="absolute top-24 left-1/2 flex h-14 -translate-x-1/2 items-center gap-3 rounded-2xl bg-accent px-5 text-base font-bold whitespace-nowrap text-white lg:top-36 lg:h-16 lg:text-lg"
         >
           <Volume2 aria-hidden="true" /> Toucher pour activer le son
         </button>
       )}
 
       <div className={`transition-opacity duration-300 ${overlay ? 'opacity-100' : 'pointer-events-none opacity-0'}`}>
-        <div className="absolute inset-x-0 top-0 flex h-[120px] items-center gap-4 bg-black/70 px-7">
-          <a href="#/" aria-label="Retour aux chaînes" className={`flex h-16 w-16 items-center justify-center rounded-full ${glass}`}>
-            <ChevronLeft size={30} aria-hidden="true" />
+        {/* Barre du haut : compacte sur téléphone, large sur l'écran Tesla */}
+        <div className="absolute inset-x-0 top-0 flex h-[72px] items-center gap-3 bg-gradient-to-b from-black/80 to-black/40 px-3 lg:h-[120px] lg:gap-4 lg:px-7">
+          <a href="#/" aria-label="Retour aux chaînes" className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full lg:h-16 lg:w-16 ${glass}`}>
+            <ChevronLeft size={28} aria-hidden="true" />
           </a>
-          {channel && <ChannelLogo name={channel.name} logo={channel.logo} size={60} />}
-          <div className="flex min-w-0 flex-col gap-1">
-            <span className="truncate text-2xl font-bold">{channel?.name ?? 'Chargement…'}</span>
-            <span className="truncate text-base text-soft">
+          {channel && (
+            <span className="hidden sm:block">
+              <ChannelLogo name={channel.name} logo={channel.logo} size={52} />
+            </span>
+          )}
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span className="flex min-w-0 items-center gap-2">
+              <span className="truncate text-lg font-bold lg:text-2xl">{channel?.name ?? 'Chargement…'}</span>
+              <span className="shrink-0 rounded-md bg-[#E03131] px-2 py-0.5 text-xs font-bold text-white lg:px-3 lg:py-1.5 lg:text-sm">
+                DIRECT
+              </span>
+            </span>
+            <span className="truncate text-sm text-soft lg:text-base">
               {channel ? groupLabel(channel.group, tags) : ''} {data?.source ? `· ${data.source.name}` : ''}
             </span>
           </div>
-          <span className="ml-2 rounded-lg bg-[#E03131] px-3 py-1.5 text-sm font-bold text-white">EN DIRECT</span>
-          <div className="flex-1" />
           <button
             type="button"
             aria-label={favorite ? 'Retirer des favoris' : 'Ajouter aux favoris'}
@@ -219,27 +233,28 @@ export default function Player({ id }: { id: string }) {
               toggleFavorite(id);
               setFavorite(!favorite);
             }}
-            className={`flex h-16 w-16 items-center justify-center rounded-full ${glass}`}
+            className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full lg:h-16 lg:w-16 ${glass}`}
           >
-            <Star size={28} fill={favorite ? '#FFD43B' : 'none'} color={favorite ? '#FFD43B' : 'currentColor'} aria-hidden="true" />
+            <Star size={26} fill={favorite ? '#FFD43B' : 'none'} color={favorite ? '#FFD43B' : 'currentColor'} aria-hidden="true" />
           </button>
-          <button type="button" aria-label="Plein écran" onClick={fullscreen} className={`flex h-16 w-16 items-center justify-center rounded-full ${glass}`}>
-            <Maximize size={28} aria-hidden="true" />
+          <button type="button" aria-label="Plein écran" onClick={fullscreen} className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full lg:h-16 lg:w-16 ${glass}`}>
+            <Maximize size={26} aria-hidden="true" />
           </button>
         </div>
 
-        {siblings.length > 1 && (
+        {showList && siblings.length > 1 && (
           <aside
             aria-label="Zapping rapide"
-            className="absolute top-[140px] right-5 bottom-[156px] flex w-[280px] flex-col gap-1.5 overflow-y-auto rounded-[20px] bg-[#0E0F12]/85 p-3"
+            className="absolute top-[80px] right-3 bottom-[88px] flex w-[min(300px,calc(100%-24px))] flex-col gap-1 overflow-y-auto rounded-[20px] bg-[#0E0F12]/90 p-2.5 lg:top-[140px] lg:right-5 lg:bottom-[156px] lg:w-[300px]"
           >
-            <span className="px-2.5 py-1.5 text-sm font-semibold text-muted">{channel ? groupLabel(channel.group, tags) : ''}</span>
+            <span className="truncate px-2.5 py-1.5 text-sm font-semibold text-muted">{channel ? groupLabel(channel.group, tags) : ''}</span>
             {siblings.map((c) => (
               <a
                 key={c.id}
                 href={`#/chaine/${encodeURIComponent(c.id)}`}
                 aria-current={c.id === id ? 'true' : undefined}
-                className={`flex min-h-16 items-center gap-3 rounded-[14px] px-3 text-[17px] font-semibold text-[#F2F3F5] ${c.id === id ? 'bg-accent' : ''}`}
+                onClick={() => window.innerWidth < 1024 && setShowList(false)}
+                className={`flex min-h-12 shrink-0 items-center gap-3 rounded-[14px] px-3 text-base font-semibold text-[#F2F3F5] lg:min-h-16 lg:text-[17px] ${c.id === id ? 'bg-accent' : ''}`}
               >
                 <span className="line-clamp-2">{c.name}</span>
               </a>
@@ -247,30 +262,42 @@ export default function Player({ id }: { id: string }) {
           </aside>
         )}
 
-        <div className="absolute inset-x-0 bottom-0 flex h-[136px] items-center gap-4 bg-black/80 px-7">
-          <button type="button" disabled={index <= 0} onClick={() => go(siblings[index - 1])} className={`flex h-[72px] items-center gap-2.5 rounded-[18px] px-5 text-[17px] font-semibold disabled:opacity-40 ${glass}`}>
-            <ChevronUp aria-hidden="true" /> Chaîne préc.
+        {/* Barre du bas : icônes seules sur téléphone */}
+        <div className="absolute inset-x-0 bottom-0 flex h-[80px] items-center justify-center gap-3 bg-gradient-to-t from-black/85 to-black/40 px-3 lg:h-[136px] lg:justify-start lg:gap-4 lg:px-7">
+          <button type="button" aria-label="Chaîne précédente" disabled={index <= 0} onClick={() => go(siblings[index - 1])} className={`flex h-14 min-w-14 items-center justify-center gap-2.5 rounded-[18px] px-3 text-[17px] font-semibold disabled:opacity-40 lg:h-[72px] lg:px-5 ${glass}`}>
+            <ChevronUp aria-hidden="true" /> <span className="hidden lg:inline">Chaîne préc.</span>
           </button>
           <button
             type="button"
             aria-label={paused ? 'Lecture' : 'Pause'}
             onClick={togglePlay}
-            className="flex h-[88px] w-[88px] items-center justify-center rounded-full bg-white text-black"
+            className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-white text-black lg:h-[88px] lg:w-[88px]"
           >
-            {paused ? <Play size={36} fill="currentColor" aria-hidden="true" /> : <Pause size={36} fill="currentColor" aria-hidden="true" />}
+            {paused ? <Play size={32} fill="currentColor" aria-hidden="true" /> : <Pause size={32} fill="currentColor" aria-hidden="true" />}
           </button>
-          <button type="button" disabled={index < 0 || index >= siblings.length - 1} onClick={() => go(siblings[index + 1])} className={`flex h-[72px] items-center gap-2.5 rounded-[18px] px-5 text-[17px] font-semibold disabled:opacity-40 ${glass}`}>
-            Chaîne suiv. <ChevronDown aria-hidden="true" />
+          <button type="button" aria-label="Chaîne suivante" disabled={index < 0 || index >= siblings.length - 1} onClick={() => go(siblings[index + 1])} className={`flex h-14 min-w-14 items-center justify-center gap-2.5 rounded-[18px] px-3 text-[17px] font-semibold disabled:opacity-40 lg:h-[72px] lg:px-5 ${glass}`}>
+            <span className="hidden lg:inline">Chaîne suiv.</span> <ChevronDown aria-hidden="true" />
           </button>
-          <div className="flex-1" />
+          <div className="hidden flex-1 lg:block" />
           {audioTracks.length > 1 && (
-            <button type="button" onClick={() => { cycleAudio(); setTick((t) => t + 1); }} className={`h-[72px] rounded-[18px] px-5 text-[17px] font-semibold ${glass}`}>
+            <button type="button" onClick={() => { cycleAudio(); setTick((t) => t + 1); }} className={`hidden h-[72px] rounded-[18px] px-5 text-[17px] font-semibold sm:block ${glass}`}>
               Audio : {audioLabel}
             </button>
           )}
           {levels.length > 1 && (
-            <button type="button" onClick={cycleQuality} className={`h-[72px] rounded-[18px] px-5 text-[17px] font-semibold ${glass}`}>
+            <button type="button" onClick={cycleQuality} className={`hidden h-[72px] rounded-[18px] px-5 text-[17px] font-semibold sm:block ${glass}`}>
               Qualité : {qualityLabel}
+            </button>
+          )}
+          {siblings.length > 1 && (
+            <button
+              type="button"
+              aria-label={showList ? 'Masquer la liste des chaînes' : 'Afficher la liste des chaînes'}
+              aria-pressed={showList}
+              onClick={() => setShowList(!showList)}
+              className={`flex h-14 w-14 items-center justify-center rounded-[18px] lg:h-[72px] lg:w-[72px] ${showList ? 'bg-accent text-white' : glass}`}
+            >
+              <List size={26} aria-hidden="true" />
             </button>
           )}
         </div>

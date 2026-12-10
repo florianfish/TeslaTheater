@@ -98,8 +98,12 @@ export const daysUntil = (iso: string) => Math.max(0, Math.ceil((Date.parse(iso)
 
 /** Initiales d'une chaîne quand le logo manque (« Info Continu » → « IC ») */
 export function initials(name: string): string {
-  const words = name.replace(/^[^\p{L}\p{N}]+/u, '').split(/[\s|:._-]+/).filter(Boolean);
-  return (words.length > 1 ? words.slice(0, 3).map((w) => w[0]) : [name.slice(0, 2)]).join('').toUpperCase();
+  const clean = name
+    .normalize('NFKC')
+    .replace(/^[^\p{L}\p{N}]+/u, '')
+    .replace(/^(VIP|FR|FRANCE|HD|FHD|UHD|4K)\s*[:|\-]\s*/i, '');
+  const words = clean.split(/[\s|:._-]+/).filter((w) => w && !/^(RAW|HD|FHD|UHD|4K|SD)$/i.test(w));
+  return (words.length > 1 ? words.slice(0, 3).map((w) => w[0]) : [(words[0] ?? clean).slice(0, 2)]).join('').toUpperCase();
 }
 
 const PALETTE = ['#3E6AE1', '#E8590C', '#12B886', '#7048E8', '#C2255C', '#1098AD', '#F08C00', '#495057'];

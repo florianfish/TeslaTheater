@@ -105,7 +105,7 @@ export default function Sources() {
   const tabClass = (t: Tab) => `h-14 flex-1 rounded-[14px] text-[17px] font-semibold ${tab === t ? 'bg-line text-white' : 'text-[#8A909B]'}`;
 
   return (
-    <main className="flex min-h-full flex-wrap gap-8 p-8">
+    <main className="flex min-h-full flex-wrap gap-6 p-4 sm:gap-8 sm:p-8">
       <section aria-labelledby="h-src" className="flex w-[500px] max-w-full flex-col gap-4">
         <div className="flex items-center gap-4">
           <BackButton />
@@ -147,7 +147,7 @@ export default function Sources() {
         {sources.length === 0 && <Message tone="info">Aucune source pour l’instant.</Message>}
       </section>
 
-      <section aria-labelledby="h-add" className="flex min-w-[min(100%,520px)] flex-1 flex-col gap-4 rounded-3xl bg-panel px-7 py-6">
+      <section aria-labelledby="h-add" className="flex min-w-[min(100%,520px)] flex-1 flex-col gap-4 rounded-3xl bg-panel px-5 py-5 sm:px-7 sm:py-6">
         <h2 id="h-add" className="m-0 text-[26px] font-bold">
           Ajouter une source
         </h2>

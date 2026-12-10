@@ -29,7 +29,8 @@ export const invalidateChannels = () => {
 
 /** Nom de groupe sans le préfixe de pays (« FR| SPORT » → « Sport ») */
 export function groupLabel(group: string, tags: string[]): string {
-  let g = group.trim();
+  // NFKC : lettres en exposant (« ᵛᴵᴾ ᴿᴬᵂ ») ramenées à des lettres normales
+  let g = group.normalize('NFKC').trim();
   for (const tag of [...tags].sort((a, b) => b.length - a.length)) {
     const m = g.match(new RegExp(`^[^\\p{L}\\p{N}]*${tag}(?![\\p{L}\\p{N}])[^\\p{L}\\p{N}]*`, 'iu'));
     if (m) {
@@ -37,9 +38,8 @@ export function groupLabel(group: string, tags: string[]): string {
       break;
     }
   }
-  g = g.trim() || group.trim() || 'Autres';
+  g = (g.trim() || group.normalize('NFKC').trim() || 'Autres').toUpperCase();
   // Groupes en majuscules : « SPORT HD » → « Sport HD » (sigles courts gardés : HD, 4K, TV…)
-  if (g !== g.toUpperCase()) return g;
   return g
     .split(/(\s+)/)
     .map((w) => (w.length <= 3 || /\d/.test(w) ? w : w.charAt(0) + w.slice(1).toLowerCase()))

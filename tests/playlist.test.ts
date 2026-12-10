@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   filterChannels,
   isLive,
+  isSeparator,
   matchesTags,
   normalizeGroup,
   normalizeTags,
@@ -39,6 +40,30 @@ describe('filtre TV en direct', () => {
     expect(isLive('http://h/movie/u/p/1.mkv')).toBe(false);
     expect(isLive('http://h/series/u/p/1.mp4')).toBe(false);
     expect(isLive('http://h/stream/film.mp4?x=1')).toBe(false);
+  });
+});
+
+describe('séparateurs', () => {
+  it.each([
+    ['#### FRANCE ᵛᴵᴾ ᴿᴬᵂ ####', true],
+    ['===== SPORT =====', true],
+    ['----- INFO', true],
+    ['VIP: TF1 ᴿᴬᵂ', false],
+    ['M6 HD', false],
+    ['C+ #1', false],
+  ])('%s → %s', (name, expected) => {
+    expect(isSeparator(name)).toBe(expected);
+  });
+
+  it('sont retirés des chaînes gardées', () => {
+    const r = filterChannels(
+      [
+        { name: '#### FRANCE ####', group: 'FR| VIP', logo: '', url: 'http://h/live/0.ts' },
+        { name: 'TF1', group: 'FR| VIP', logo: '', url: 'http://h/live/1.ts' },
+      ],
+      ['FR'],
+    );
+    expect(r.kept.map((c) => c.name)).toEqual(['TF1']);
   });
 });
 

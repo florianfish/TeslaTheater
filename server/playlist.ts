@@ -61,6 +61,9 @@ export function isLive(url: string): boolean {
   return !VOD_EXT.test(pathname);
 }
 
+/** Fausse chaîne servant de titre dans les playlists (« #### FRANCE VIP ####», « ===== SPORT ===== ») */
+export const isSeparator = (name: string) => /^\s*[#=*~_\-–—•|]{3,}/.test(name) || /[#=*~_\-–—]{3,}\s*$/.test(name);
+
 /** Majuscules, sans accents ni symboles de décoration en tête (« ★ |FR| Sport » → « FR| SPORT ») */
 export function normalizeGroup(group: string): string {
   return group
@@ -91,7 +94,7 @@ export interface FilterResult {
 }
 
 export function filterChannels(channels: RawChannel[], tags: string[]): FilterResult {
-  const live = channels.filter((c) => isLive(c.url));
+  const live = channels.filter((c) => isLive(c.url) && !isSeparator(c.name));
   const counts = new Map<string, number>();
   for (const c of live) counts.set(c.group, (counts.get(c.group) ?? 0) + 1);
   const kept = live.filter((c) => matchesTags(c.group, tags));

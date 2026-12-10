@@ -31,6 +31,7 @@ import {
   updateTags,
   type SourceInput,
 } from './sources';
+import { isSeparator } from './playlist';
 import { getChannels, load, pairings } from './store';
 
 export interface AppOptions {
@@ -165,7 +166,10 @@ export function createApp(options: AppOptions = {}) {
     if (!source) return res.json({ source: null, channels: [] });
     res.json({
       source: publicSource(source),
-      channels: getChannels(source.id).map((c) => ({ id: c.id, name: c.name, group: c.group, logo: logoPath(c.logo) })),
+      // Filtre aussi à la lecture : les listes importées avant une version plus stricte restent propres
+      channels: getChannels(source.id)
+        .filter((c) => !isSeparator(c.name))
+        .map((c) => ({ id: c.id, name: c.name, group: c.group, logo: logoPath(c.logo) })),
     });
   });
 

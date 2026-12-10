@@ -48,9 +48,16 @@ describe('séparateurs', () => {
     ['#### FRANCE ᵛᴵᴾ ᴿᴬᵂ ####', true],
     ['===== SPORT =====', true],
     ['----- INFO', true],
+    ['## FR ##', true],
+    ['★★ FRANCE ★★', true],
+    ['━━━ SPORT ━━━', true],
+    ['|| FRANCE VIP ||', true],
+    ['  ', true],
+    ['Canal+', false],
+    ['C8 HD', false],
+    ['C+ #1', false],
     ['VIP: TF1 ᴿᴬᵂ', false],
     ['M6 HD', false],
-    ['C+ #1', false],
   ])('%s → %s', (name, expected) => {
     expect(isSeparator(name)).toBe(expected);
   });

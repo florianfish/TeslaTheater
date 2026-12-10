@@ -62,7 +62,13 @@ export function isLive(url: string): boolean {
 }
 
 /** Fausse chaîne servant de titre dans les playlists (« #### FRANCE VIP ####», « ===== SPORT ===== ») */
-export const isSeparator = (name: string) => /^\s*[#=*~_\-–—•|]{3,}/.test(name) || /[#=*~_\-–—]{3,}\s*$/.test(name);
+const DECOR = '#=*~_\\-–—•|★☆►◄▶◀▬━─═<>';
+const SEPARATOR_START = new RegExp(`^[\\s${DECOR}]*[${DECOR}]{2,}`);
+const SEPARATOR_END = new RegExp(`[${DECOR}]{2,}[\\s${DECOR}]*$`);
+export const isSeparator = (name: string) => {
+  const n = name.normalize('NFKC').trim();
+  return !n || SEPARATOR_START.test(n) || SEPARATOR_END.test(n);
+};
 
 /** Majuscules, sans accents ni symboles de décoration en tête (« ★ |FR| Sport » → « FR| SPORT ») */
 export function normalizeGroup(group: string): string {

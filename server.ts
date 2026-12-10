@@ -44,6 +44,8 @@ async function start() {
   // Actualisation automatique des sources
   const hours = config.refreshHours();
   if (hours > 0) {
+    // Une première relecture peu après le démarrage (après une mise à jour : nouveaux filtres appliqués)
+    setTimeout(() => refreshAll().catch((e) => console.error('Actualisation des sources', e)), 60_000);
     setInterval(() => refreshAll().catch((e) => console.error('Actualisation des sources', e)), hours * 3_600_000);
   }
 }

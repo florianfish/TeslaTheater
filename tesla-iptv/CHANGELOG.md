@@ -1,5 +1,10 @@
 # Changelog
 
+## À venir
+
+- Les fausses chaînes servant de titres (« #### FRANCE ####», « ★★ SPORT ★★ », « ## FR ## »…) sont masquées tout de suite, même dans les sources importées avant, sans avoir à les actualiser.
+- Les sources sont actualisées une minute après le démarrage de l'add-on.
+
 ## 1.0.2
 
 - Le message « Connexion au flux perdue » ne s'affiche plus pendant que la vidéo joue : seulement si l'image reste figée plus de 4 secondes, et il disparaît dès qu'elle repart.

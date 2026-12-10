@@ -1,0 +1,280 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import Hls from 'hls.js';
+import { ChevronDown, ChevronLeft, ChevronUp, Maximize, Pause, Play, Star, Volume2 } from 'lucide-react';
+import { api, type ChannelInfo } from '../api';
+import { getFavorites, pushRecent, toggleFavorite } from '../favorites';
+import { ChannelLogo } from '../ui';
+import { groupLabel, useChannels } from '../useChannels';
+
+interface PlayInfo {
+  url: string;
+  kind: 'hls' | 'mpegts' | 'auto';
+}
+
+type Stop = () => void;
+
+async function startMpegts(video: HTMLVideoElement, url: string, onError: (m: string) => void): Promise<Stop> {
+  const { default: mpegts } = await import('mpegts.js');
+  if (!mpegts.isSupported()) {
+    onError('Ce navigateur ne sait pas lire ce format de flux.');
+    return () => {};
+  }
+  const player = mpegts.createPlayer({ type: 'mpegts', isLive: true, url: new URL(url, window.location.href).toString() });
+  player.attachMediaElement(video);
+  player.on(mpegts.Events.ERROR, () => onError('Flux interrompu ou illisible.'));
+  player.load();
+  return () => player.destroy();
+}
+
+function startHls(
+  video: HTMLVideoElement,
+  url: string,
+  onError: (m: string) => void,
+  onNotHls: () => void,
+  onLevels: (hls: Hls) => void,
+): Stop {
+  if (!Hls.isSupported()) {
+    video.src = url; // lecture HLS native (Safari)
+    return () => video.removeAttribute('src');
+  }
+  const hls = new Hls({ lowLatencyMode: false, backBufferLength: 30, maxBufferLength: 20 });
+  hls.on(Hls.Events.MANIFEST_PARSED, () => onLevels(hls));
+  hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, () => onLevels(hls));
+  hls.on(Hls.Events.ERROR, (_e, data) => {
+    if (!data.fatal) return;
+    if (data.details === Hls.ErrorDetails.MANIFEST_PARSING_ERROR) return onNotHls();
+    if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
+      onError('Connexion au flux perdue, nouvel essai…');
+      setTimeout(() => hls.startLoad(), 2000);
+    } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
+      hls.recoverMediaError();
+    } else {
+      onError('Flux illisible.');
+    }
+  });
+  hls.loadSource(url);
+  hls.attachMedia(video);
+  return () => hls.destroy();
+}
+
+export default function Player({ id }: { id: string }) {
+  const { data } = useChannels();
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const [error, setError] = useState('');
+  const [paused, setPaused] = useState(false);
+  const [muted, setMuted] = useState(false);
+  const [overlay, setOverlay] = useState(true);
+  const [favorite, setFavorite] = useState(() => getFavorites().includes(id));
+  const [hls, setHls] = useState<Hls | null>(null);
+  const [, setTick] = useState(0);
+  const hideTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+
+  const tags = data?.source?.tags ?? [];
+  const channel = data?.channels.find((c) => c.id === id);
+  const siblings = useMemo(() => {
+    if (!data || !channel) return [];
+    return data.channels.filter((c) => c.group === channel.group);
+  }, [data, channel]);
+  const index = siblings.findIndex((c) => c.id === id);
+  const go = (c?: ChannelInfo) => c && (window.location.hash = `/chaine/${encodeURIComponent(c.id)}`);
+
+  const showOverlay = useCallback(() => {
+    setOverlay(true);
+    clearTimeout(hideTimer.current);
+    hideTimer.current = setTimeout(() => setOverlay(false), 6000);
+  }, []);
+
+  useEffect(() => {
+    showOverlay();
+    setFavorite(getFavorites().includes(id));
+    pushRecent(id);
+    const video = videoRef.current!;
+    let stop: Stop = () => {};
+    let cancelled = false;
+    setError('');
+    setHls(null);
+
+    const play = () =>
+      video.play().catch(() => {
+        // Lecture automatique avec le son refusée : on coupe le son, un toucher le rétablit
+        video.muted = true;
+        setMuted(true);
+        video.play().catch(() => setPaused(true));
+      });
+
+    api<PlayInfo>(`api/channels/${encodeURIComponent(id)}/play`)
+      .then(async ({ url, kind }) => {
+        if (cancelled) return;
+        const fail = (m: string) => setError(m);
+        if (kind === 'mpegts') {
+          stop = await startMpegts(video, url, fail);
+        } else {
+          stop = startHls(
+            video,
+            url,
+            fail,
+            async () => {
+              stop();
+              if (!cancelled) stop = await startMpegts(video, url, fail);
+              play();
+            },
+            (h) => {
+              setHls(h);
+              setTick((t) => t + 1);
+            },
+          );
+        }
+        play();
+      })
+      .catch((e) => setError(e.message));
+
+    return () => {
+      cancelled = true;
+      stop();
+    };
+  }, [id, showOverlay]);
+
+  const togglePlay = () => {
+    const v = videoRef.current!;
+    if (v.paused) v.play();
+    else v.pause();
+  };
+
+  const fullscreen = () => {
+    const el = wrapRef.current as (HTMLDivElement & { webkitRequestFullscreen?: () => void }) | null;
+    if (document.fullscreenElement) document.exitFullscreen();
+    else if (el?.requestFullscreen) el.requestFullscreen().catch(() => {});
+    else el?.webkitRequestFullscreen?.();
+  };
+
+  const audioTracks = hls?.audioTracks ?? [];
+  const levels = hls?.levels ?? [];
+  const cycleAudio = () => hls && audioTracks.length > 1 && (hls.audioTrack = (hls.audioTrack + 1) % audioTracks.length);
+  const cycleQuality = () => {
+    if (!hls || levels.length < 2) return;
+    hls.currentLevel = hls.autoLevelEnabled ? levels.length - 1 : hls.currentLevel <= 0 ? -1 : hls.currentLevel - 1;
+    setTick((t) => t + 1);
+  };
+  const qualityLabel = !hls || hls.autoLevelEnabled ? 'Auto' : `${levels[hls.currentLevel]?.height ?? '?'}p`;
+  const audioLabel = audioTracks[hls?.audioTrack ?? -1]?.lang?.toUpperCase() || audioTracks[hls?.audioTrack ?? -1]?.name || 'Défaut';
+
+  const glass = 'bg-white/12 text-[#F2F3F5] backdrop-blur';
+
+  return (
+    <div
+      ref={wrapRef}
+      className="relative h-full w-full overflow-hidden bg-black"
+      onPointerDown={showOverlay}
+      onPointerMove={showOverlay}
+    >
+      <video
+        ref={videoRef}
+        className="absolute inset-0 h-full w-full object-contain"
+        playsInline
+        autoPlay
+        onPlay={() => setPaused(false)}
+        onPause={() => setPaused(true)}
+        onPlaying={() => setError('')}
+      />
+
+      {error && (
+        <p role="alert" className="absolute top-1/2 left-1/2 m-0 -translate-x-1/2 -translate-y-1/2 rounded-2xl bg-black/80 px-6 py-4 text-lg">
+          {error}
+        </p>
+      )}
+
+      {muted && (
+        <button
+          type="button"
+          onClick={() => {
+            videoRef.current!.muted = false;
+            setMuted(false);
+          }}
+          className="absolute top-36 left-1/2 flex h-16 -translate-x-1/2 items-center gap-3 rounded-2xl bg-accent px-6 text-lg font-bold text-white"
+        >
+          <Volume2 aria-hidden="true" /> Toucher pour activer le son
+        </button>
+      )}
+
+      <div className={`transition-opacity duration-300 ${overlay ? 'opacity-100' : 'pointer-events-none opacity-0'}`}>
+        <div className="absolute inset-x-0 top-0 flex h-[120px] items-center gap-4 bg-black/70 px-7">
+          <a href="#/" aria-label="Retour aux chaînes" className={`flex h-16 w-16 items-center justify-center rounded-full ${glass}`}>
+            <ChevronLeft size={30} aria-hidden="true" />
+          </a>
+          {channel && <ChannelLogo name={channel.name} logo={channel.logo} size={60} />}
+          <div className="flex min-w-0 flex-col gap-1">
+            <span className="truncate text-2xl font-bold">{channel?.name ?? 'Chargement…'}</span>
+            <span className="truncate text-base text-soft">
+              {channel ? groupLabel(channel.group, tags) : ''} {data?.source ? `· ${data.source.name}` : ''}
+            </span>
+          </div>
+          <span className="ml-2 rounded-lg bg-[#E03131] px-3 py-1.5 text-sm font-bold text-white">EN DIRECT</span>
+          <div className="flex-1" />
+          <button
+            type="button"
+            aria-label={favorite ? 'Retirer des favoris' : 'Ajouter aux favoris'}
+            aria-pressed={favorite}
+            onClick={() => {
+              toggleFavorite(id);
+              setFavorite(!favorite);
+            }}
+            className={`flex h-16 w-16 items-center justify-center rounded-full ${glass}`}
+          >
+            <Star size={28} fill={favorite ? '#FFD43B' : 'none'} color={favorite ? '#FFD43B' : 'currentColor'} aria-hidden="true" />
+          </button>
+          <button type="button" aria-label="Plein écran" onClick={fullscreen} className={`flex h-16 w-16 items-center justify-center rounded-full ${glass}`}>
+            <Maximize size={28} aria-hidden="true" />
+          </button>
+        </div>
+
+        {siblings.length > 1 && (
+          <aside
+            aria-label="Zapping rapide"
+            className="absolute top-[140px] right-5 bottom-[156px] flex w-[280px] flex-col gap-1.5 overflow-y-auto rounded-[20px] bg-[#0E0F12]/85 p-3"
+          >
+            <span className="px-2.5 py-1.5 text-sm font-semibold text-muted">{channel ? groupLabel(channel.group, tags) : ''}</span>
+            {siblings.map((c) => (
+              <a
+                key={c.id}
+                href={`#/chaine/${encodeURIComponent(c.id)}`}
+                aria-current={c.id === id ? 'true' : undefined}
+                className={`flex min-h-16 items-center gap-3 rounded-[14px] px-3 text-[17px] font-semibold text-[#F2F3F5] ${c.id === id ? 'bg-accent' : ''}`}
+              >
+                <span className="line-clamp-2">{c.name}</span>
+              </a>
+            ))}
+          </aside>
+        )}
+
+        <div className="absolute inset-x-0 bottom-0 flex h-[136px] items-center gap-4 bg-black/80 px-7">
+          <button type="button" disabled={index <= 0} onClick={() => go(siblings[index - 1])} className={`flex h-[72px] items-center gap-2.5 rounded-[18px] px-5 text-[17px] font-semibold disabled:opacity-40 ${glass}`}>
+            <ChevronUp aria-hidden="true" /> Chaîne préc.
+          </button>
+          <button
+            type="button"
+            aria-label={paused ? 'Lecture' : 'Pause'}
+            onClick={togglePlay}
+            className="flex h-[88px] w-[88px] items-center justify-center rounded-full bg-white text-black"
+          >
+            {paused ? <Play size={36} fill="currentColor" aria-hidden="true" /> : <Pause size={36} fill="currentColor" aria-hidden="true" />}
+          </button>
+          <button type="button" disabled={index < 0 || index >= siblings.length - 1} onClick={() => go(siblings[index + 1])} className={`flex h-[72px] items-center gap-2.5 rounded-[18px] px-5 text-[17px] font-semibold disabled:opacity-40 ${glass}`}>
+            Chaîne suiv. <ChevronDown aria-hidden="true" />
+          </button>
+          <div className="flex-1" />
+          {audioTracks.length > 1 && (
+            <button type="button" onClick={() => { cycleAudio(); setTick((t) => t + 1); }} className={`h-[72px] rounded-[18px] px-5 text-[17px] font-semibold ${glass}`}>
+              Audio : {audioLabel}
+            </button>
+          )}
+          {levels.length > 1 && (
+            <button type="button" onClick={cycleQuality} className={`h-[72px] rounded-[18px] px-5 text-[17px] font-semibold ${glass}`}>
+              Qualité : {qualityLabel}
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,25 @@
+# Hors Home Assistant : même image, options par variables d'environnement
+services:
+  tesla-iptv:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: tesla-iptv
+    restart: unless-stopped
+    ports:
+      - "${PORT:-3000}:3000"
+    environment:
+      - ADMIN_PASSWORD=${ADMIN_PASSWORD:-}
+      - PIN_CODE=${PIN_CODE:-}
+      - PUBLIC_URL=${PUBLIC_URL:-}
+      - SESSION_DAYS=${SESSION_DAYS:-90}
+      - LOCK_MINUTES=${LOCK_MINUTES:-30}
+      - REFRESH_HOURS=${REFRESH_HOURS:-12}
+    volumes:
+      # Sources, chaînes, appareils et clé de chiffrement
+      - ./data:/data
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"

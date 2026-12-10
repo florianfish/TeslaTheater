@@ -1,0 +1,128 @@
+import { describe, expect, it } from 'vitest';
+import {
+  filterChannels,
+  isLive,
+  matchesTags,
+  normalizeGroup,
+  normalizeTags,
+  parseM3u,
+  rewriteHls,
+  xtreamChannels,
+  xtreamStreamUrl,
+} from '../server/playlist';
+
+describe('parseM3u', () => {
+  it('lit nom, groupe et logo, y compris une virgule dans le nom', () => {
+    const list = parseM3u(
+      [
+        '#EXTM3U',
+        '#EXTINF:-1 tvg-name="A" tvg-logo="http://l/a.png" group-title="FR| INFO, NEWS",Info, la chaîne',
+        'http://x/1.m3u8',
+        '#EXTINF:-1,Sans groupe',
+        '#EXTGRP:FR| DIVERS',
+        'http://x/2.ts',
+        '#EXTINF:-1 group-title="X",Ligne cassée',
+        'pas-une-url',
+      ].join('\r\n'),
+    );
+    expect(list).toEqual([
+      { name: 'Info, la chaîne', group: 'FR| INFO, NEWS', logo: 'http://l/a.png', url: 'http://x/1.m3u8' },
+      { name: 'Sans groupe', group: 'FR| DIVERS', logo: '', url: 'http://x/2.ts' },
+    ]);
+  });
+});
+
+describe('filtre TV en direct', () => {
+  it('écarte films et séries', () => {
+    expect(isLive('http://h/live/u/p/1.m3u8')).toBe(true);
+    expect(isLive('http://h/live/u/p/1.ts')).toBe(true);
+    expect(isLive('http://h/movie/u/p/1.mkv')).toBe(false);
+    expect(isLive('http://h/series/u/p/1.mp4')).toBe(false);
+    expect(isLive('http://h/stream/film.mp4?x=1')).toBe(false);
+  });
+});
+
+describe('filtre par pays', () => {
+  const tags = normalizeTags(['fr', 'France ', 'FR|']);
+
+  it('normalise les préfixes', () => {
+    expect(tags).toEqual(['FR', 'FRANCE']);
+    expect(normalizeGroup('★ |fr| Cinéma')).toBe('FR| CINEMA');
+  });
+
+  it.each([
+    ['FR| SPORT', true],
+    ['FR: INFO', true],
+    ['[FR] Jeunesse', true],
+    ['|FR| TF', true],
+    ['FRANCE HD', true],
+    ['France 4K', true],
+    ['FR', true],
+    ['FRENCH', false],
+    ['FRA| SPORT', false],
+    ['AFRICA', false],
+    ['UK| FR NEWS', false],
+    ['', false],
+  ])('%s → %s', (group, expected) => {
+    expect(matchesTags(group, tags)).toBe(expected);
+  });
+
+  it('sans préfixe, tout est gardé', () => {
+    expect(matchesTags('UK| NEWS', [])).toBe(true);
+  });
+
+  it('compte et classe les groupes', () => {
+    const r = filterChannels(
+      [
+        { name: 'a', group: 'FR| INFO', logo: '', url: 'http://h/live/1.m3u8' },
+        { name: 'b', group: 'UK| NEWS', logo: '', url: 'http://h/live/2.m3u8' },
+        { name: 'c', group: 'FR| FILMS', logo: '', url: 'http://h/movie/3.mkv' },
+      ],
+      tags,
+    );
+    expect(r.total).toBe(3);
+    expect(r.live).toBe(2);
+    expect(r.kept.map((c) => c.name)).toEqual(['a']);
+    expect(r.groups).toEqual([
+      { name: 'FR| INFO', count: 1, kept: true },
+      { name: 'UK| NEWS', count: 1, kept: false },
+    ]);
+  });
+});
+
+describe('Xtream', () => {
+  const access = { server: 'serveur.tld:8080/', username: 'moi', password: 'p@ss' };
+
+  it('construit des URL HLS', () => {
+    expect(xtreamStreamUrl(access, 42)).toBe('http://serveur.tld:8080/live/moi/p%40ss/42.m3u8');
+  });
+
+  it('rattache les catégories', () => {
+    const list = xtreamChannels(access, [{ category_id: 1, category_name: 'FR| INFO' }], [
+      { stream_id: 1, name: ' Info ', category_id: '1' },
+      { stream_id: 2, name: '', category_id: null },
+    ]);
+    expect(list.map((c) => [c.name, c.group])).toEqual([
+      ['Info', 'FR| INFO'],
+      ['Chaîne 2', ''],
+    ]);
+  });
+});
+
+describe('rewriteHls', () => {
+  it('réécrit segments, sous-playlists et clés en URL absolues transformées', () => {
+    const out = rewriteHls(
+      ['#EXTM3U', '#EXT-X-KEY:METHOD=AES-128,URI="k.bin"', '#EXTINF:6,', 'seg.ts?a=1', '', 'https://cdn/x.ts'].join('\n'),
+      'http://h/path/index.m3u8',
+      (abs) => `[${abs}]`,
+    );
+    expect(out.split('\n')).toEqual([
+      '#EXTM3U',
+      '#EXT-X-KEY:METHOD=AES-128,URI="[http://h/path/k.bin]"',
+      '#EXTINF:6,',
+      '[http://h/path/seg.ts?a=1]',
+      '',
+      '[https://cdn/x.ts]',
+    ]);
+  });
+});

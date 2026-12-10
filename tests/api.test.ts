@@ -1,0 +1,262 @@
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import type { AddressInfo } from 'net';
+import type { Server } from 'http';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { startFakeIptv } from './fake-iptv';
+
+// DATA_DIR et options avant le chargement du serveur
+const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tiptv-api-'));
+process.env.DATA_DIR = dataDir;
+fs.writeFileSync(
+  path.join(dataDir, 'options.json'),
+  JSON.stringify({ admin_password: 'mot-de-passe-admin', pin_code: '2468', session_days: 90, lock_minutes: 30 }),
+);
+
+let server: Server;
+let base = '';
+let iptv: Awaited<ReturnType<typeof startFakeIptv>>;
+
+/** Client HTTP avec ses propres cookies (un par appareil) */
+function client() {
+  const jar = new Map<string, string>();
+  const call = async (route: string, init: { method?: string; body?: unknown; raw?: boolean } = {}) => {
+    const res = await fetch(base + route, {
+      method: init.method ?? (init.body === undefined ? 'GET' : 'POST'),
+      headers: {
+        ...(init.body === undefined ? {} : { 'Content-Type': 'application/json' }),
+        Cookie: [...jar].map(([k, v]) => `${k}=${v}`).join('; '),
+      },
+      body: init.body === undefined ? undefined : JSON.stringify(init.body),
+      redirect: 'manual',
+    });
+    for (const c of res.headers.getSetCookie()) {
+      const [pair] = c.split(';');
+      const [k, v] = pair.split('=');
+      if (v) jar.set(k, v);
+      else jar.delete(k);
+    }
+    const text = await res.text();
+    let body: any = text;
+    if (!init.raw) {
+      try {
+        body = JSON.parse(text);
+      } catch {
+        /* texte brut */
+      }
+    }
+    return { status: res.status, body, headers: res.headers, cookies: res.headers.getSetCookie() };
+  };
+  return { call, jar };
+}
+
+beforeAll(async () => {
+  iptv = await startFakeIptv();
+  const { createApp } = await import('../server/app');
+  server = createApp({ version: 'test' }).listen(0);
+  await new Promise((r) => server.once('listening', r));
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+
+afterAll(() => {
+  server?.close();
+  iptv?.close();
+  fs.rmSync(dataDir, { recursive: true, force: true });
+});
+
+const car = client();
+const admin = client();
+const stranger = client();
+
+describe('accès refusé sans jumelage', () => {
+  it('santé publique, le reste fermé', async () => {
+    expect((await stranger.call('/api/health')).body).toEqual({ status: 'ok', version: 'test' });
+    expect((await stranger.call('/api/me')).body.role).toBe('none');
+    for (const route of ['/api/channels', '/api/sources', '/api/devices']) {
+      expect((await stranger.call(route)).status).toBe(401);
+    }
+    expect((await stranger.call('/api/sources', { body: { type: 'm3u', url: 'http://x' } })).status).toBe(401);
+    expect((await stranger.call('/api/pair/approve', { body: { code: 'AAA-AAA' } })).status).toBe(401);
+  });
+
+  it("n'est pas indexé", async () => {
+    const r = await stranger.call('/robots.txt', { raw: true });
+    expect(r.body).toContain('Disallow: /');
+    expect(r.headers.get('x-robots-tag')).toContain('noindex');
+  });
+});
+
+describe('administrateur', () => {
+  it('refuse un mauvais mot de passe', async () => {
+    const r = await admin.call('/api/admin/login', { body: { password: 'faux' } });
+    expect(r.status).toBe(401);
+    expect(admin.jar.size).toBe(0);
+  });
+
+  it('se connecte avec un cookie HttpOnly', async () => {
+    const r = await admin.call('/api/admin/login', { body: { password: 'mot-de-passe-admin' } });
+    expect(r.status).toBe(200);
+    expect(r.cookies[0]).toMatch(/tiptv_admin=.+HttpOnly; SameSite=Lax/);
+    expect((await admin.call('/api/me')).body.role).toBe('admin');
+  });
+});
+
+describe('jumelage et code PIN', () => {
+  let pairing: { id: string; code: string; approveUrl: string };
+
+  it('la voiture demande un jumelage et affiche un QR code', async () => {
+    pairing = (await car.call('/api/pair/start', { body: { name: 'Tesla' } })).body;
+    expect(pairing.code).toMatch(/^[A-Z2-9]{3}-[A-Z2-9]{3}$/);
+    expect(pairing.approveUrl).toBe(`${base}/#/approuver?code=${pairing.code}`);
+    const qr = await car.call(`/api/pair/${pairing.id}/qr.svg`, { raw: true });
+    expect(qr.headers.get('content-type')).toContain('image/svg+xml');
+    expect((await car.call(`/api/pair/${pairing.id}`)).body.status).toBe('pending');
+  });
+
+  it("un inconnu ne peut pas approuver ; l'administrateur oui", async () => {
+    expect((await stranger.call('/api/pair/approve', { body: { code: pairing.code } })).status).toBe(401);
+    expect((await admin.call('/api/pair/approve', { body: { code: 'ZZZ-ZZZ' } })).status).toBe(404);
+    const r = await admin.call('/api/pair/approve', { body: { code: pairing.code.toLowerCase().replace('-', ''), name: 'Model Y' } });
+    expect(r.status).toBe(200);
+    expect(r.body.device.name).toBe('Model Y');
+    // Code à usage unique
+    expect((await admin.call('/api/pair/approve', { body: { code: pairing.code } })).status).toBe(404);
+  });
+
+  it('la voiture récupère son cookie une seule fois, puis doit saisir le PIN', async () => {
+    const r = await car.call(`/api/pair/${pairing.id}`);
+    expect(r.body.status).toBe('approved');
+    expect(r.cookies[0]).toMatch(/tiptv_device=.+HttpOnly/);
+    expect((await stranger.call(`/api/pair/${pairing.id}`)).body.status).toBe('expired');
+    const me = (await car.call('/api/me')).body;
+    expect(me).toMatchObject({ role: 'device', locked: true, pinEnabled: true, pinLength: 4 });
+    expect((await car.call('/api/channels')).status).toBe(423);
+  });
+
+  it('mauvais PIN : tentatives décomptées ; bon PIN : déverrouillé', async () => {
+    const bad = await car.call('/api/unlock', { body: { pin: '0000' } });
+    expect(bad.status).toBe(403);
+    expect(bad.body.attemptsLeft).toBe(4);
+    expect((await car.call('/api/unlock', { body: { pin: '2468' } })).body.ok).toBe(true);
+    expect((await car.call('/api/me')).body.locked).toBe(false);
+  });
+});
+
+describe('sources', () => {
+  it('aperçu M3U : TV en direct seulement, filtre FR / FRANCE', async () => {
+    const r = await car.call('/api/sources/preview', {
+      body: { type: 'm3u', url: `${iptv.base}/playlist.m3u`, tags: ['FR', 'FRANCE'] },
+    });
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ total: 7, live: 5, kept: 3 });
+    expect(r.body.sample).toEqual(['Info Continu', 'Sport Direct HD', 'Ciné, Prime']);
+  });
+
+  it("refuse ce qui n'est pas une playlist", async () => {
+    const r = await car.call('/api/sources/preview', { body: { type: 'm3u', url: `${iptv.base}/not-a-playlist` } });
+    expect(r.status).toBe(422);
+    expect((await car.call('/api/sources/preview', { body: { type: 'm3u', url: 'ftp://x' } })).status).toBe(422);
+  });
+
+  it('Xtream : identifiants refusés, puis acceptés', async () => {
+    const wrong = await car.call('/api/sources', {
+      body: { type: 'xtream', server: iptv.base, username: 'u', password: 'faux', tags: ['FR'] },
+    });
+    expect(wrong.status).toBe(422);
+    expect(wrong.body.error).toMatch(/refusés/);
+    const ok = await car.call('/api/sources', {
+      body: { type: 'xtream', name: 'Abonnement', server: iptv.base, username: 'u', password: 'secret', tags: ['FR', 'FRANCE'] },
+    });
+    expect(ok.status).toBe(201);
+    expect(ok.body).toMatchObject({ name: 'Abonnement', type: 'xtream', active: true, channelCount: 2, totalCount: 3 });
+    // Films et séries jamais demandés au fournisseur
+    expect(iptv.requests.some((r) => /get_vod|get_series/.test(r))).toBe(false);
+  });
+
+  it('ajoute une M3U ; aucune URL ni identifiant ne ressort', async () => {
+    const r = await car.call('/api/sources', {
+      body: { type: 'm3u', name: 'Ma playlist', url: `${iptv.base}/playlist.m3u?password=topsecret`, tags: ['fr', 'france'] },
+    });
+    expect(r.status).toBe(201);
+    expect(r.body).toMatchObject({ active: false, channelCount: 3, tags: ['FR', 'FRANCE'] });
+    const list = await car.call('/api/sources');
+    expect(JSON.stringify(list.body)).not.toMatch(/topsecret|secret"|playlist\.m3u/);
+    const onDisk = fs.readFileSync(path.join(dataDir, 'store.json'), 'utf-8') + fs.readdirSync(path.join(dataDir, 'channels')).map((f) => fs.readFileSync(path.join(dataDir, 'channels', f), 'utf-8')).join('');
+    expect(onDisk).not.toMatch(/topsecret|\/live\/u\/secret/);
+  });
+
+  it('change de source active et modifie le filtre', async () => {
+    const [, m3u] = (await car.call('/api/sources')).body;
+    expect((await car.call(`/api/sources/${m3u.id}/activate`, { body: {} })).status).toBe(200);
+    const ch = (await car.call('/api/channels')).body;
+    expect(ch.source.name).toBe('Ma playlist');
+    expect(ch.channels.map((c: any) => c.name)).toEqual(['Info Continu', 'Sport Direct HD', 'Ciné, Prime']);
+    expect(ch.channels[0].logo).toMatch(/^logo\//);
+    const r = await car.call(`/api/sources/${m3u.id}/tags`, { method: 'PUT', body: { tags: ['FR'] } });
+    expect(r.body.channelCount).toBe(2);
+  });
+});
+
+describe('lecture via le relais', () => {
+  let channels: any[];
+  let playUrl = '';
+
+  it('donne un lien de lecture opaque', async () => {
+    channels = (await car.call('/api/channels')).body.channels;
+    const play = (await car.call(`/api/channels/${encodeURIComponent(channels[0].id)}/play`)).body;
+    expect(play.kind).toBe('hls');
+    expect(play.url).toMatch(/^stream\/[^/]+\/[^/]+$/);
+    expect(play.url).not.toContain('127.0.0.1');
+    playUrl = play.url;
+  });
+
+  it('relaie la playlist (redirection suivie) et réécrit chaque URI', async () => {
+    const r = await stranger.call(`/${playUrl}`, { raw: true });
+    expect(r.status).toBe(200);
+    expect(r.headers.get('content-type')).toContain('mpegurl');
+    const lines = (r.body as string).split('\n');
+    expect(r.body).not.toContain('127.0.0.1');
+    const key = lines.find((l) => l.startsWith('#EXT-X-KEY'))!.match(/URI="([^"]+)"/)![1];
+    const segments = lines.filter((l) => l && !l.startsWith('#'));
+    expect(segments).toHaveLength(2);
+    const dir = playUrl.split('/').slice(0, 2).join('/');
+    expect((await stranger.call(`/${dir}/${segments[0]}`, { raw: true })).body).toBe('SEGMENT:/edge/live/u/p/1/seg-1.ts');
+    expect((await stranger.call(`/${dir}/${segments[1]}`, { raw: true })).body).toBe('SEGMENT:/cdn/seg-2.ts');
+    expect((await stranger.call(`/${dir}/${key}`, { raw: true })).body).toBe('SEGMENT:/edge/live/u/p/1/key.bin');
+  });
+
+  it("n'est pas un relais ouvert", async () => {
+    const [, token] = playUrl.split('/');
+    const forged = Buffer.from('http://exemple.com/').toString('base64url');
+    expect((await stranger.call(`/stream/${token}/${forged}`)).status).toBe(400);
+    expect((await stranger.call(`/stream/faux.jeton/${playUrl.split('/')[2]}`)).status).toBe(403);
+  });
+
+  it('relaie les logos aux appareils autorisés seulement', async () => {
+    expect((await car.call(`/${channels[0].logo}`, { raw: true })).body).toBe('PNG');
+    expect((await stranger.call(`/${channels[0].logo}`)).status).toBe(401);
+  });
+
+  it('un appareil révoqué perd ses liens de lecture', async () => {
+    const devices = (await admin.call('/api/devices')).body.devices;
+    expect(devices).toHaveLength(1);
+    expect((await admin.call(`/api/devices/${devices[0].id}`, { method: 'DELETE' })).status).toBe(200);
+    expect((await car.call('/api/me')).body.role).toBe('none');
+    expect((await stranger.call(`/${playUrl}`)).status).toBe(403);
+  });
+});
+
+describe('5 erreurs de PIN révoquent l’appareil', () => {
+  it('jumelle puis bloque', async () => {
+    const tablet = client();
+    const p = (await tablet.call('/api/pair/start', { body: {} })).body;
+    await admin.call('/api/pair/approve', { body: { code: p.code } });
+    await tablet.call(`/api/pair/${p.id}`);
+    for (let i = 0; i < 4; i++) expect((await tablet.call('/api/unlock', { body: { pin: '1111' } })).status).toBe(403);
+    const last = await tablet.call('/api/unlock', { body: { pin: '1111' } });
+    expect(last.status).toBe(401);
+    expect(last.body.revoked).toBe(true);
+    expect((await tablet.call('/api/me')).body.role).toBe('none');
+  });
+});

@@ -1,0 +1,30 @@
+# AGENTS.md — Tesla IPTV
+
+Guide pour les agents IA et les développeurs qui interviennent sur ce dépôt.
+
+## Périmètre (v1)
+
+- Chaînes **TV en direct** uniquement. Les films et séries sont filtrés : `isLive` côté M3U, et pour Xtream seul `get_live_streams` est appelé.
+- **Pas de guide des programmes (EPG)** : choix explicite.
+- Filtre par pays : par préfixe de groupe (`matchesTags`). `FR` garde « FR| SPORT » mais pas « FRANCE » ni « FRENCH » : il faut un séparateur après le préfixe.
+
+## Règles de sécurité (ne pas régresser)
+
+- **Aucune URL ni aucun identifiant du fournisseur ne doit sortir vers le navigateur.** Sources et chaînes sont chiffrées dans `/data` ; le client ne reçoit que des `stream/<jeton>/<ref chiffrée>`. Des tests le vérifient (`tests/api.test.ts`).
+- Le relais n'accepte que des URL chiffrées par l'instance : **pas de proxy ouvert**.
+- Les requêtes venant de `172.30.32.2` (proxy Ingress du Supervisor) sont administrateur. Aucun autre en-tête ni aucune autre IP ne doit donner ce rôle.
+- Cookies `HttpOnly`, `SameSite=Lax`, `Secure` derrière HTTPS. Les jetons sont stockés hachés (SHA-256).
+- `robots.txt` interdit tout ; en-tête `X-Robots-Tag: noindex`.
+
+## Conventions
+
+- Textes de l'interface, commentaires et changelog **en français**.
+- Chemins relatifs partout (`api/…`, `base: './'`, routes dans le hash) : l'application est servie sous le préfixe de l'Ingress.
+- Interface pensée pour l'écran Tesla (1280×800 utiles) : cibles tactiles ≥ 48 px (64 px pour les actions principales), texte ≥ 15 px, thème sombre, aucune fonction réservée au survol.
+- Toute nouveauté visible passe dans la section `## À venir` de `tesla-iptv/CHANGELOG.md` (obligatoire pour publier une version).
+
+## Vérifier
+
+```bash
+npm run lint && npm test && npm run build && npm run test:e2e
+```

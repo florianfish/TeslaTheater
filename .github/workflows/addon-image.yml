@@ -1,0 +1,63 @@
+name: "Image de l'add-on Home Assistant"
+
+# Appelé par « Version de l'add-on » (addon-release.yml) après le commit de version.
+# Lancement manuel : reconstruit l'image de la version actuelle de main, sans changer de numéro.
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: "Commit à construire (celui qui porte la nouvelle version)"
+        type: string
+        required: true
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            platform: linux/amd64
+          - arch: aarch64
+            platform: linux/arm64
+
+    steps:
+      - name: Récupérer le code source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+
+      - name: Lire la version de l'add-on
+        id: version
+        run: echo "version=$(yq -r '.version' tesla-iptv/config.yaml)" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Connexion à GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Construire et publier l'image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: ${{ matrix.platform }}
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/tesla-iptv-${{ matrix.arch }}:${{ steps.version.outputs.version }}
+            ghcr.io/${{ github.repository_owner }}/tesla-iptv-${{ matrix.arch }}:latest
+          labels: |
+            io.hass.name=Tesla IPTV
+            io.hass.type=addon
+            io.hass.version=${{ steps.version.outputs.version }}
+            io.hass.arch=${{ matrix.arch }}
+          cache-from: type=gha,scope=${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.arch }}

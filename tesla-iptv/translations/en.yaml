@@ -1,0 +1,21 @@
+network:
+  3000/tcp: Web UI port for direct access (leave empty if the tunnel reaches the add-on by its hostname)
+configuration:
+  admin_password:
+    name: Admin password
+    description: Used from your phone (car QR code) to approve a device and manage sources. At least 12 characters. Leave empty to administer only from the Home Assistant sidebar.
+  pin_code:
+    name: PIN code
+    description: 4 to 8 digits asked on every paired device when opening and after inactivity. 5 errors revoke the device. Leave empty to disable (not recommended).
+  public_url:
+    name: Public URL
+    description: HTTPS address the car uses to reach the add-on (e.g. https://tv.example.com), used in the pairing QR code.
+  session_days:
+    name: Session length (days)
+    description: How long a paired device stays valid before pairing again.
+  lock_minutes:
+    name: Lock after inactivity (minutes)
+    description: The PIN code is asked again after this idle time.
+  refresh_hours:
+    name: Source refresh (hours)
+    description: Automatic re-read of the playlists from the provider. 0 to disable.

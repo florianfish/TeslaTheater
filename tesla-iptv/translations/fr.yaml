@@ -1,0 +1,21 @@
+network:
+  3000/tcp: Port de l'interface pour un accès direct (laisser vide si le tunnel joint l'add-on par son nom d'hôte)
+configuration:
+  admin_password:
+    name: Mot de passe administrateur
+    description: Pour se connecter depuis le téléphone (QR code de la voiture), autoriser un appareil et gérer les sources. Au moins 12 caractères. Laisser vide pour n'administrer que depuis la barre latérale de Home Assistant.
+  pin_code:
+    name: Code PIN
+    description: 4 à 8 chiffres demandés sur chaque appareil jumelé à l'ouverture et après inactivité. 5 erreurs révoquent l'appareil. Laisser vide pour ne pas demander de code (déconseillé).
+  public_url:
+    name: Adresse publique
+    description: Adresse HTTPS par laquelle la voiture joint l'add-on (ex. https://tv.exemple.fr), utilisée dans le QR code de jumelage.
+  session_days:
+    name: Durée de session (jours)
+    description: Durée de validité d'un appareil jumelé avant de devoir le rejumeler.
+  lock_minutes:
+    name: Verrouillage après inactivité (minutes)
+    description: Le code PIN est redemandé après cette durée sans utilisation.
+  refresh_hours:
+    name: Actualisation des sources (heures)
+    description: Relecture automatique des playlists chez le fournisseur. 0 pour désactiver.

@@ -1,0 +1,106 @@
+// Appels relatifs (« api/… ») : l'application fonctionne aussi sous le préfixe de l'Ingress Home Assistant
+
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    public status: number,
+    public body: Record<string, unknown> = {},
+  ) {
+    super(message);
+  }
+}
+
+/** Session perdue (appareil révoqué, PIN expiré) : l'application revérifie l'état */
+export const SESSION_EVENT = 'tiptv:session';
+
+export async function api<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
+  const res = await fetch(path, {
+    method: init.method ?? (init.body === undefined ? 'GET' : 'POST'),
+    credentials: 'same-origin',
+    headers: init.body === undefined ? undefined : { 'Content-Type': 'application/json' },
+    body: init.body === undefined ? undefined : JSON.stringify(init.body),
+  });
+  let body: Record<string, unknown> = {};
+  try {
+    body = await res.json();
+  } catch {
+    /* réponse vide */
+  }
+  if (!res.ok) {
+    if ((res.status === 401 || res.status === 423) && !path.startsWith('api/admin') && !path.startsWith('api/unlock')) {
+      window.dispatchEvent(new Event(SESSION_EVENT));
+    }
+    throw new ApiError(String(body.error ?? `Erreur ${res.status}`), res.status, body);
+  }
+  return body as T;
+}
+
+export interface Me {
+  role: 'admin' | 'device' | 'none';
+  locked: boolean;
+  device: DeviceInfo | null;
+  pinEnabled: boolean;
+  pinLength: number;
+  adminLogin: boolean;
+  version: string;
+}
+
+export interface DeviceInfo {
+  id: string;
+  name: string;
+  createdAt: string;
+  lastSeen: string;
+  expiresAt: string;
+  current: boolean;
+}
+
+export interface SourceInfo {
+  id: string;
+  name: string;
+  type: 'm3u' | 'xtream';
+  host: string;
+  tags: string[];
+  active: boolean;
+  channelCount: number;
+  totalCount: number;
+  updatedAt: string | null;
+  error: string | null;
+}
+
+export interface ChannelInfo {
+  id: string;
+  name: string;
+  group: string;
+  logo: string;
+}
+
+export interface PreviewResult {
+  total: number;
+  live: number;
+  kept: number;
+  sample: string[];
+  groups: { name: string; count: number; kept: boolean }[];
+}
+
+export const fmtCount = (n: number) => n.toLocaleString('fr-FR');
+
+export function relative(iso: string | null): string {
+  if (!iso) return 'jamais';
+  const min = Math.round((Date.now() - Date.parse(iso)) / 60_000);
+  if (min < 1) return "à l'instant";
+  if (min < 60) return `il y a ${min} min`;
+  const h = Math.round(min / 60);
+  if (h < 48) return `il y a ${h} h`;
+  return `il y a ${Math.round(h / 24)} jours`;
+}
+
+export const daysUntil = (iso: string) => Math.max(0, Math.ceil((Date.parse(iso) - Date.now()) / 86_400_000));
+
+/** Initiales d'une chaîne quand le logo manque (« Info Continu » → « IC ») */
+export function initials(name: string): string {
+  const words = name.replace(/^[^\p{L}\p{N}]+/u, '').split(/[\s|:._-]+/).filter(Boolean);
+  return (words.length > 1 ? words.slice(0, 3).map((w) => w[0]) : [name.slice(0, 2)]).join('').toUpperCase();
+}
+
+const PALETTE = ['#3E6AE1', '#E8590C', '#12B886', '#7048E8', '#C2255C', '#1098AD', '#F08C00', '#495057'];
+export const colorFor = (s: string) => PALETTE[[...s].reduce((a, c) => a + c.charCodeAt(0), 0) % PALETTE.length];

@@ -1,0 +1,267 @@
+import express, { type Request, type Response } from 'express';
+import QRCode from 'qrcode';
+import {
+  adminLogin,
+  adminLogout,
+  approvePairing,
+  clientIp,
+  collectPairing,
+  lock,
+  publicDevice,
+  rateLimited,
+  requireAdmin,
+  requireViewer,
+  revokeAllDevices,
+  revokeDevice,
+  startPairing,
+  unlock,
+  viewerOf,
+} from './auth';
+import { config, MAX_PIN_ATTEMPTS } from './config';
+import { decrypt } from './crypto';
+import { handleLogo, handleStream, logoPath, playPath, streamToken } from './proxy';
+import {
+  activate,
+  addSource,
+  preview,
+  publicSource,
+  refresh,
+  removeSource,
+  SourceError,
+  updateTags,
+  type SourceInput,
+} from './sources';
+import { getChannels, load, pairings } from './store';
+
+export interface AppOptions {
+  /** Version affichée (config.yaml de l'add-on) */
+  version?: string;
+}
+
+const str = (v: unknown, max = 2000) => (typeof v === 'string' ? v.slice(0, max) : '');
+
+const sourceInput = (body: Record<string, unknown>): SourceInput => ({
+  type: body.type === 'xtream' ? 'xtream' : 'm3u',
+  name: str(body.name, 60),
+  url: str(body.url),
+  server: str(body.server, 300),
+  username: str(body.username, 200),
+  password: str(body.password, 200),
+  tags: Array.isArray(body.tags) ? body.tags.filter((t): t is string => typeof t === 'string').slice(0, 20) : [],
+});
+
+const sendError = (res: Response, e: unknown) => {
+  if (e instanceof SourceError) return res.status(422).json({ error: e.message });
+  console.error(e);
+  return res.status(500).json({ error: 'Erreur interne' });
+};
+
+/** Adresse publique pour le QR code : option, sinon l'hôte de la requête */
+function publicBase(req: Request): string {
+  const configured = config.publicUrl();
+  if (configured) return configured;
+  const proto = String(req.headers['x-forwarded-proto'] ?? req.protocol).split(',')[0];
+  const host = String(req.headers['x-forwarded-host'] ?? req.headers.host ?? 'localhost').split(',')[0];
+  return `${proto}://${host}`;
+}
+
+export function createApp(options: AppOptions = {}) {
+  const app = express();
+  app.disable('x-powered-by');
+  app.use(express.json({ limit: '64kb' }));
+
+  // Instance privée : rien n'est indexé ni intégré ailleurs
+  app.use((_req, res, next) => {
+    res.set({
+      'X-Robots-Tag': 'noindex, nofollow',
+      'Referrer-Policy': 'no-referrer',
+      'X-Content-Type-Options': 'nosniff',
+    });
+    next();
+  });
+  app.get('/robots.txt', (_req, res) => res.type('text/plain').send('User-agent: *\nDisallow: /\n'));
+
+  app.get('/api/health', (_req, res) => res.json({ status: 'ok', version: options.version ?? 'dev' }));
+
+  // --- Session ---
+  app.get('/api/me', (req, res) => {
+    const v = viewerOf(req);
+    res.json({
+      role: v.role,
+      locked: v.locked,
+      device: v.device ? publicDevice(v.device, v.device) : null,
+      pinEnabled: Boolean(config.pinCode()),
+      pinLength: config.pinCode().length || 4,
+      adminLogin: Boolean(config.adminPassword()),
+      version: options.version ?? 'dev',
+    });
+  });
+
+  app.post('/api/admin/login', (req, res) => {
+    if (rateLimited(`login:${clientIp(req)}`, 5, 15 * 60_000) || rateLimited('login', 30, 15 * 60_000)) {
+      return res.status(429).json({ error: 'Trop d’essais, réessayer dans 15 minutes' });
+    }
+    if (!config.adminPassword()) return res.status(403).json({ error: 'Mot de passe administrateur non défini dans l’add-on' });
+    if (!adminLogin(req, res, str(req.body?.password, 200))) return res.status(401).json({ error: 'Mot de passe incorrect' });
+    res.json({ ok: true });
+  });
+
+  app.post('/api/logout', (req, res) => {
+    adminLogout(req, res);
+    res.json({ ok: true });
+  });
+
+  // --- Jumelage ---
+  app.post('/api/pair/start', (req, res) => {
+    if (rateLimited(`pair:${clientIp(req)}`, 20, 15 * 60_000)) return res.status(429).json({ error: 'Trop de demandes' });
+    try {
+      const p = startPairing(str(req.body?.name, 40));
+      res.json({ id: p.id, code: p.code, expiresAt: p.expiresAt, approveUrl: `${publicBase(req)}/#/approuver?code=${p.code}` });
+    } catch (e) {
+      res.status(429).json({ error: (e as Error).message });
+    }
+  });
+
+  app.get('/api/pair/:id/qr.svg', async (req, res) => {
+    const p = pairings.get(String(req.params.id));
+    if (!p) return res.status(404).end();
+    const svg = await QRCode.toString(`${publicBase(req)}/#/approuver?code=${p.code}`, {
+      type: 'svg',
+      margin: 1,
+      errorCorrectionLevel: 'M',
+      color: { dark: '#0E0F12', light: '#F2F3F5' },
+    });
+    res.type('image/svg+xml').set('Cache-Control', 'no-store').send(svg);
+  });
+
+  app.get('/api/pair/:id', (req, res) => {
+    res.set('Cache-Control', 'no-store').json({ status: collectPairing(req, res, String(req.params.id)) });
+  });
+
+  app.post('/api/pair/approve', requireAdmin, (req, res) => {
+    const device = approvePairing(str(req.body?.code, 20), str(req.body?.name, 40));
+    if (!device) return res.status(404).json({ error: 'Code inconnu ou expiré' });
+    res.json({ device: publicDevice(device) });
+  });
+
+  // --- Code PIN ---
+  app.post('/api/unlock', (req, res) => {
+    const v = viewerOf(req);
+    if (!v.device) return res.status(401).json({ error: 'Appareil non jumelé' });
+    const result = unlock(v.device, str(req.body?.pin, 12));
+    if (!result.ok) return res.status(result.revoked ? 401 : 403).json({ ...result, error: 'Code incorrect' });
+    res.json(result);
+  });
+
+  app.post('/api/lock', (req, res) => {
+    const v = viewerOf(req);
+    if (v.device) lock(v.device);
+    res.json({ ok: true });
+  });
+
+  // --- Chaînes ---
+  app.get('/api/channels', requireViewer, (_req, res) => {
+    const source = load().sources.find((s) => s.active);
+    if (!source) return res.json({ source: null, channels: [] });
+    res.json({
+      source: publicSource(source),
+      channels: getChannels(source.id).map((c) => ({ id: c.id, name: c.name, group: c.group, logo: logoPath(c.logo) })),
+    });
+  });
+
+  app.get('/api/channels/:id/play', requireViewer, (req, res) => {
+    const id = String(req.params.id);
+    const source = load().sources.find((s) => id.startsWith(`${s.id}-`));
+    const channel = source && getChannels(source.id).find((c) => c.id === id);
+    const url = channel && decrypt(channel.url);
+    if (!channel || !url) return res.status(404).json({ error: 'Chaîne introuvable' });
+    const token = streamToken(req.viewer?.device?.id ?? 'admin');
+    let pathname = url;
+    try {
+      pathname = new URL(url).pathname;
+    } catch {
+      /* garde l'URL brute */
+    }
+    res.json({
+      url: playPath(token, url),
+      kind: /\.m3u8?$/i.test(pathname) ? 'hls' : /\.(ts|flv)$/i.test(pathname) ? 'mpegts' : 'auto',
+    });
+  });
+
+  app.get('/stream/:token/:ref', handleStream);
+  app.get('/logo/:ref', requireViewer, handleLogo);
+
+  // --- Sources ---
+  app.get('/api/sources', requireViewer, (_req, res) => res.json(load().sources.map(publicSource)));
+
+  app.post('/api/sources/preview', requireViewer, async (req, res) => {
+    try {
+      res.json(await preview(sourceInput(req.body ?? {})));
+    } catch (e) {
+      sendError(res, e);
+    }
+  });
+
+  app.post('/api/sources', requireViewer, async (req, res) => {
+    try {
+      res.status(201).json(publicSource(await addSource(sourceInput(req.body ?? {}))));
+    } catch (e) {
+      sendError(res, e);
+    }
+  });
+
+  const findSource = (req: Request) => load().sources.find((s) => s.id === req.params.id);
+
+  app.post('/api/sources/:id/refresh', requireViewer, async (req, res) => {
+    const source = findSource(req);
+    if (!source) return res.status(404).json({ error: 'Source introuvable' });
+    res.json(publicSource(await refresh(source)));
+  });
+
+  app.put('/api/sources/:id/tags', requireViewer, async (req, res) => {
+    const source = findSource(req);
+    if (!source) return res.status(404).json({ error: 'Source introuvable' });
+    updateTags(source, sourceInput({ tags: req.body?.tags }).tags ?? []);
+    res.json(publicSource(await refresh(source)));
+  });
+
+  app.post('/api/sources/:id/activate', requireViewer, (req, res) => {
+    if (!activate(String(req.params.id))) return res.status(404).json({ error: 'Source introuvable' });
+    res.json({ ok: true });
+  });
+
+  app.delete('/api/sources/:id', requireViewer, (req, res) => {
+    if (!removeSource(String(req.params.id))) return res.status(404).json({ error: 'Source introuvable' });
+    res.json({ ok: true });
+  });
+
+  // --- Appareils et sécurité ---
+  app.get('/api/devices', requireViewer, (req, res) => {
+    res.json({
+      devices: load().devices.map((d) => publicDevice(d, req.viewer?.device)),
+      settings: {
+        pinEnabled: Boolean(config.pinCode()),
+        pinLength: config.pinCode().length,
+        lockMinutes: config.lockMinutes(),
+        sessionDays: config.sessionDays(),
+        maxPinAttempts: MAX_PIN_ATTEMPTS,
+        adminLogin: Boolean(config.adminPassword()),
+        refreshHours: config.refreshHours(),
+      },
+    });
+  });
+
+  app.delete('/api/devices/:id', requireViewer, (req, res) => {
+    if (!revokeDevice(String(req.params.id))) return res.status(404).json({ error: 'Appareil introuvable' });
+    res.json({ ok: true });
+  });
+
+  app.post('/api/devices/revoke-all', requireAdmin, (_req, res) => {
+    revokeAllDevices();
+    res.json({ ok: true });
+  });
+
+  app.use('/api', (_req, res) => res.status(404).json({ error: 'Route inconnue' }));
+
+  return app;
+}

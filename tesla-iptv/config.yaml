@@ -1,0 +1,41 @@
+name: Tesla IPTV
+version: "1.0.0"
+slug: tesla_iptv
+description: Tes chaînes TV IPTV (M3U, Xtream) dans le navigateur de la Tesla, en accès privé
+url: https://github.com/florianfish/TeslaIPTV
+arch:
+  - amd64
+  - aarch64
+image: ghcr.io/florianfish/tesla-iptv-{arch}
+startup: application
+boot: auto
+init: false
+ingress: true
+ingress_port: 3000
+panel_icon: mdi:television-play
+panel_title: Tesla IPTV
+# Accès direct optionnel hors Ingress : désactivé par défaut, port hôte réglable dans l'onglet « Réseau »
+ports:
+  3000/tcp: null
+ports_description:
+  3000/tcp: Interface web (accès direct, à exposer seulement derrière un tunnel HTTPS)
+# Mot de passe administrateur : connexion depuis le téléphone pour autoriser la voiture (vide = seulement depuis HA)
+# Code PIN demandé sur les appareils jumelés (4 à 8 chiffres, vide = pas de code)
+# Adresse publique (tunnel Cloudflare…) : utilisée dans le QR code de jumelage
+options:
+  admin_password: ""
+  pin_code: ""
+  public_url: ""
+  session_days: 90
+  lock_minutes: 30
+  refresh_hours: 12
+schema:
+  admin_password: password?
+  pin_code: match(^(\d{4,8})?$)?
+  public_url: match(^(https?://[^\s?#]+)?$)?
+  session_days: int(1,365)?
+  lock_minutes: int(1,1440)?
+  refresh_hours: int(0,168)?
+environment:
+  DATA_DIR: /data
+watchdog: http://[HOST]:[PORT:3000]/api/health

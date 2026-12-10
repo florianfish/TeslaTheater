@@ -4,7 +4,7 @@ Tes chaînes TV IPTV dans le navigateur de la Tesla : playlist M3U ou compte Xtr
 
 ## Installation
 
-1. **Paramètres → Modules complémentaires → Boutique → ⋮ → Dépôts**, ajouter `https://github.com/florianfish/TeslaIPTV`.
+1. **Paramètres → Modules complémentaires → Boutique → ⋮ → Dépôts**, ajouter `https://github.com/florianfish/TeslaTheater`.
 2. Installer **Tesla IPTV**.
 3. Onglet **Configuration** : renseigner au minimum le **Mot de passe administrateur** (12 caractères ou plus) et le **Code PIN**, puis démarrer l'add-on.
 4. Cocher **Afficher dans la barre latérale** : depuis Home Assistant, tu es administrateur sans autre mot de passe (ajout des sources, appareils).

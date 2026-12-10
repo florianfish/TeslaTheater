@@ -18,7 +18,7 @@ Interface web pour regarder **tes propres chaînes TV IPTV** (playlist M3U ou co
 
 Le dépôt est aussi un dépôt d'add-ons Home Assistant (`repository.yaml` + dossier `tesla-iptv/`). L'interface s'affiche dans la barre latérale de HA via Ingress (tu y es administrateur).
 
-1. **Paramètres → Modules complémentaires → Boutique → ⋮ → Dépôts** : ajouter `https://github.com/florianfish/TeslaIPTV`.
+1. **Paramètres → Modules complémentaires → Boutique → ⋮ → Dépôts** : ajouter `https://github.com/florianfish/TeslaTheater`.
 2. Installer **Tesla IPTV**, renseigner le mot de passe administrateur et le code PIN, démarrer.
 3. Rendre l'add-on joignable en HTTPS pour la voiture (tunnel Cloudflare sur un sous-domaine dédié), et renseigner cette adresse dans l'option **Adresse publique**.
 

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Check, Clapperboard, RefreshCw, Trash2, X } from 'lucide-react';
+import { Check, Clapperboard, Popcorn, RefreshCw, Trash2, X } from 'lucide-react';
 import { api, fmtCount, relative, type PreviewResult, type SourceInfo } from '../api';
 import { BackButton, Button, Field, Message } from '../ui';
 import { invalidateChannels } from '../useChannels';
@@ -51,6 +51,7 @@ export default function Sources() {
   const [form, setForm] = useState({ name: '', url: '', server: '', username: '', password: '' });
   const [tags, setTags] = useState<string[]>(DEFAULT_TAGS);
   const [movies, setMovies] = useState(true);
+  const [series, setSeries] = useState(true);
   const [preview, setPreview] = useState<PreviewResult | null>(null);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
@@ -65,7 +66,7 @@ export default function Sources() {
     setForm({ ...form, [k]: e.target.value });
     setPreview(null);
   };
-  const body = () => ({ type: tab, ...form, tags, movies });
+  const body = () => ({ type: tab, ...form, tags, movies, series });
 
   const run = async (label: string, fn: () => Promise<void>) => {
     setBusy(label);
@@ -87,7 +88,8 @@ export default function Sources() {
       setForm({ name: '', url: '', server: '', username: '', password: '' });
       setPreview(null);
       invalidateChannels();
-      setInfo(`« ${s.name} » ajoutée : ${fmtCount(s.channelCount)} chaînes${s.movies ? ` et ${fmtCount(s.movieCount)} films` : ''} gardés.`);
+      const parts = [`${fmtCount(s.channelCount)} chaînes`, s.movies && `${fmtCount(s.movieCount)} films`, s.series && `${fmtCount(s.seriesCount)} séries`].filter(Boolean);
+      setInfo(`« ${s.name} » ajoutée : ${parts.join(', ')} gardés.`);
       await load();
     });
 
@@ -103,11 +105,12 @@ export default function Sources() {
       await load();
     });
 
-  const toggleMovies = (s: SourceInfo) =>
-    run(`movies:${s.id}`, async () => {
-      const r = await api<SourceInfo>(`api/sources/${s.id}/movies`, { method: 'PUT', body: { enabled: !s.movies } });
+  const toggleCatalog = (s: SourceInfo, kind: 'movies' | 'series') =>
+    run(`${kind}:${s.id}`, async () => {
+      const r = await api<SourceInfo>(`api/sources/${s.id}/${kind}`, { method: 'PUT', body: { enabled: !s[kind] } });
+      const [count, word] = kind === 'movies' ? [r.movieCount, 'films'] : [r.seriesCount, 'séries'];
       if (r.error) setError(r.error);
-      else setInfo(r.movies ? `« ${r.name} » : ${fmtCount(r.movieCount)} films importés.` : `Films retirés de « ${r.name} ».`);
+      else setInfo(r[kind] ? `« ${r.name} » : ${fmtCount(count)} ${word} importé${kind === 'series' ? 'e' : ''}s.` : `${word === 'films' ? 'Films retirés' : 'Séries retirées'} de « ${r.name} ».`);
       await load();
     });
 
@@ -136,7 +139,8 @@ export default function Sources() {
             <span className="text-sm text-muted">
               {s.tags.length ? `Filtre ${s.tags.join(', ')} · ` : ''}
               {fmtCount(s.channelCount)} chaînes sur {fmtCount(s.totalCount)}
-              {s.movies ? ` · ${fmtCount(s.movieCount)} films` : ''} · màj {relative(s.updatedAt)}
+              {s.movies ? ` · ${fmtCount(s.movieCount)} films` : ''}
+              {s.series ? ` · ${fmtCount(s.seriesCount)} séries` : ''} · màj {relative(s.updatedAt)}
             </span>
             <div className="flex items-center justify-end gap-2.5">
               {!s.active && (
@@ -144,14 +148,13 @@ export default function Sources() {
                   Utiliser
                 </Button>
               )}
-              <Button
-                aria-pressed={s.movies}
-                onClick={() => toggleMovies(s)}
-                disabled={!!busy}
-                className={`${s.active ? 'mr-auto' : ''} px-4 ${s.movies ? 'text-ok' : 'text-muted'}`}
-              >
+              <Button aria-pressed={s.movies} onClick={() => toggleCatalog(s, 'movies')} disabled={!!busy} className={`px-4 ${s.movies ? 'text-ok' : 'text-muted'}`}>
                 <Clapperboard size={20} aria-hidden="true" />
-                {busy === `movies:${s.id}` ? 'Import…' : s.movies ? 'Films activés' : 'Films désactivés'}
+                {busy === `movies:${s.id}` ? 'Import…' : 'Films'}
+              </Button>
+              <Button aria-pressed={s.series} onClick={() => toggleCatalog(s, 'series')} disabled={!!busy} className={`${s.active ? 'mr-auto' : ''} px-4 ${s.series ? 'text-ok' : 'text-muted'}`}>
+                <Popcorn size={20} aria-hidden="true" />
+                {busy === `series:${s.id}` ? 'Import…' : 'Séries'}
               </Button>
               <Button aria-label={`Actualiser ${s.name}`} onClick={() => action(s, 'refresh')} disabled={!!busy} className="w-12 px-0">
                 <RefreshCw size={20} className={busy === `refresh:${s.id}` ? 'animate-spin' : ''} aria-hidden="true" />
@@ -211,9 +214,18 @@ export default function Sources() {
             />
             Importer aussi les films (VOD)
           </label>
+          <label className="flex min-h-12 cursor-pointer items-center gap-3 text-[16px] font-semibold text-[#F2F3F5]">
+            <input
+              type="checkbox"
+              checked={series}
+              onChange={(e) => (setSeries(e.target.checked), setPreview(null))}
+              className="h-6 w-6 accent-accent"
+            />
+            Importer aussi les séries
+          </label>
           <span className="flex items-center gap-2 text-[15px] text-muted">
             <Check size={18} className="text-ok" aria-hidden="true" />
-            Chaînes TV en direct{movies ? ' et films' : ''} ; séries ignorées
+            {['Chaînes TV en direct', movies && 'films', series && 'séries'].filter(Boolean).join(', ')}
           </span>
           {preview && (
             <div className="flex flex-col gap-2 text-[15px]" role="status">
@@ -231,6 +243,17 @@ export default function Sources() {
                   ) : (
                     <>
                       Films : <strong>{fmtCount(preview.movies.kept)}</strong> gardés sur {fmtCount(preview.movies.total)}.
+                    </>
+                  )}
+                </span>
+              )}
+              {preview.series && (
+                <span>
+                  {preview.series.error ? (
+                    <span className="text-danger">Séries : {preview.series.error}</span>
+                  ) : (
+                    <>
+                      Séries : <strong>{fmtCount(preview.series.kept)}</strong> gardées sur {fmtCount(preview.series.total)}.
                     </>
                   )}
                 </span>

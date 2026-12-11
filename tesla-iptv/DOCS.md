@@ -36,11 +36,19 @@ Le filtre **Garder uniquement les groupes qui commencent par** est prérempli av
 
 ## Films
 
-Cocher **Importer aussi les films (VOD)** à l'ajout de la source, ou toucher **Films activés / désactivés** sur une source existante. Le même filtre par pays s'applique aux catégories de films. Les séries ne sont pas prises en charge.
+Cocher **Importer aussi les films (VOD)** et **Importer aussi les séries** à l'ajout de la source, ou toucher **Films** / **Séries** sur une source existante (vert : activé). Le même filtre par pays s'applique à leurs catégories.
+
+Le menu **Séries** fonctionne comme les films : fiche avec saisons et épisodes, reprise au dernier épisode vu, épisode suivant lancé à la fin.
 
 Le menu **Films** affiche les affiches par catégorie, avec une recherche. La fiche d'un film (résumé, genre, durée : comptes Xtream seulement) propose **Lecture**, ou **Reprendre** à l'endroit où on s'était arrêté sur cet appareil.
 
 Formats : le navigateur lit les MP4 (H.264 / AAC) et la plupart des MKV en H.264. Un film en **HEVC (H.265)** peut ne pas s'afficher, et une piste audio **AC3 / DTS** peut rester muette : choisir alors une autre version du film chez le fournisseur.
+
+## Favoris et qualité
+
+L'application s'ouvre sur **Favoris** : chaînes (étoile pendant la lecture), films et séries (bouton **Favori** sur leur fiche), et ce qui est en cours. Favoris et reprises sont propres à chaque appareil.
+
+Sur **Live TV**, les boutons **Qualité** filtrent les chaînes d'après leur nom (puis leur groupe) : **HD** (et les chaînes sans indication) affichée par défaut, **4K** pour une connexion rapide, **RAW** pour les flux de secours. Le choix est gardé sur l'appareil.
 
 ## Sécurité
 

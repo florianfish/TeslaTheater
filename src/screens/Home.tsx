@@ -1,26 +1,27 @@
 import { useMemo, useState } from 'react';
-import { Clapperboard, ChevronDown, ListVideo, Search, Settings, Star, Tv } from 'lucide-react';
+import { Clapperboard, ChevronDown, ListVideo, Popcorn, Search, Settings, Star, Tv } from 'lucide-react';
 import { channelName, fmtCount, type ChannelInfo, type Me } from '../api';
-import { getFavorites, getRecent } from '../favorites';
+import { getFavorites, getRecent, setBackTarget } from '../favorites';
+import { getQualities, qualityOf, QUALITIES, setQualities, type Quality } from '../quality';
 import { useClock } from '../useClock';
 import { ChannelLogo, Message, wheelToHorizontal } from '../ui';
 import { groupLabel, useChannels } from '../useChannels';
 
 const ALL = 'Toutes';
-const FAVORITES = 'Favoris';
 
 function Nav({ current, version }: { current: string; version?: string }) {
   const items = [
-    { label: 'Live TV', href: '#/', icon: Tv },
+    { label: 'Favoris', href: '#/', icon: Star },
+    { label: 'Live TV', href: '#/tv', icon: Tv },
     { label: 'Films', href: '#/films', icon: Clapperboard },
-    { label: 'Favoris', href: '#/?groupe=Favoris', icon: Star },
+    { label: 'Séries', href: '#/series', icon: Popcorn },
     { label: 'Sources', href: '#/sources', icon: ListVideo },
     { label: 'Réglages', href: '#/appareils', icon: Settings },
   ];
   return (
     <nav
       aria-label="Navigation principale"
-      className="flex h-[76px] w-full shrink-0 flex-row items-center justify-around bg-panel sm:h-auto sm:w-28 sm:flex-col sm:justify-start sm:gap-2 sm:py-6"
+      className="flex h-[76px] w-full shrink-0 flex-row items-center justify-around gap-0.5 bg-panel px-1 sm:h-auto sm:w-28 sm:flex-col sm:justify-start sm:gap-2 sm:px-0 sm:py-6"
     >
       <div className="mb-4 hidden h-14 w-14 items-center justify-center rounded-2xl bg-accent sm:flex" aria-hidden="true">
         <Tv size={28} />
@@ -30,7 +31,7 @@ function Nav({ current, version }: { current: string; version?: string }) {
           key={label}
           href={href}
           aria-current={current === label ? 'page' : undefined}
-          className={`flex h-16 w-[68px] flex-col items-center justify-center gap-1 rounded-2xl text-[13px] font-medium sm:h-20 sm:w-[88px] sm:gap-1.5 sm:text-[14px] ${
+          className={`flex h-16 min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-2xl text-[12px] sm:flex-none font-medium sm:h-20 sm:w-[88px] sm:gap-1.5 sm:text-[14px] ${
             current === label ? 'bg-line text-white' : 'text-[#8A909B]'
           }`}
         >
@@ -46,16 +47,29 @@ function Nav({ current, version }: { current: string; version?: string }) {
 
 export { Nav };
 
+/** Chaînes visibles selon les qualités choisies sur cet appareil */
+export const withQualities = <T extends { name: string; group: string }>(channels: T[], qualities: Quality[]) =>
+  channels.filter((c) => qualities.includes(qualityOf(c.name, c.group)));
+
 export default function Home({ me }: { me: Me }) {
   const { data, error } = useChannels();
-  const initialGroup = new URLSearchParams(window.location.hash.split('?')[1] ?? '').get('groupe') ?? ALL;
-  const [group, setGroup] = useState(initialGroup);
+  const [qualities, setQ] = useState<Quality[]>(getQualities);
+  const toggleQuality = (q: Quality) => {
+    const next = qualities.includes(q) ? qualities.filter((x) => x !== q) : [...qualities, q];
+    if (next.length === 0) return;
+    setQualities(next);
+    setQ(next);
+  };
+  setBackTarget('#/tv');
+  const [group, setGroup] = useState(ALL);
   const [query, setQuery] = useState('');
   const clock = useClock();
   const favorites = useMemo(getFavorites, []);
   const tags = data?.source?.tags ?? [];
 
-  const channels = data?.channels ?? [];
+  const all = data?.channels ?? [];
+  const channels = useMemo(() => withQualities(all, qualities), [all, qualities]);
+  const hidden = all.length - channels.length;
   const groups = useMemo(() => {
     const seen = new Map<string, number>();
     for (const c of channels) {
@@ -71,16 +85,16 @@ export default function Home({ me }: { me: Me }) {
     .filter((c): c is ChannelInfo => Boolean(c))
     .slice(0, 3);
 
+  const activeGroup = group === ALL || groups.includes(group) ? group : ALL;
   const q = query.trim().toLowerCase();
   const visible = channels.filter((c) => {
     if (q) return c.name.toLowerCase().includes(q);
-    if (group === FAVORITES) return favorites.includes(c.id);
-    return group === ALL || groupLabel(c.group, tags) === group;
+    return activeGroup === ALL || groupLabel(c.group, tags) === activeGroup;
   });
 
   return (
     <div className="flex h-full flex-col-reverse overflow-hidden sm:flex-row">
-      <Nav current={group === FAVORITES ? 'Favoris' : 'Live TV'} version={me.version} />
+      <Nav current="Live TV" version={me.version} />
       <main className="flex min-h-0 min-w-0 flex-1 flex-col gap-5 overflow-y-auto px-4 py-5 sm:px-8 sm:py-6">
         <header className="flex flex-wrap items-center gap-4">
           <h1 className="m-0 text-[28px] font-bold tracking-tight sm:text-[32px]">Live TV</h1>
@@ -117,20 +131,45 @@ export default function Home({ me }: { me: Me }) {
           </div>
         )}
 
+        {all.length > 0 && (
+          <div role="group" aria-label="Qualité" className="flex flex-wrap items-center gap-2.5">
+            <span className="text-[15px] font-semibold text-muted">Qualité</span>
+            {QUALITIES.map((qq) => {
+              const on = qualities.includes(qq.id);
+              return (
+                <button
+                  key={qq.id}
+                  type="button"
+                  aria-pressed={on}
+                  title={qq.hint}
+                  onClick={() => toggleQuality(qq.id)}
+                  className={`flex h-11 items-center gap-2 rounded-xl border-2 px-4 text-[16px] font-bold ${
+                    on ? 'border-accent bg-accent/15 text-white' : 'border-line text-[#8A909B]'
+                  }`}
+                >
+                  {qq.label}
+                  <span className="hidden text-[13px] font-medium text-muted lg:inline">{qq.hint}</span>
+                </button>
+              );
+            })}
+            {hidden > 0 && <span className="text-[14px] text-muted">{fmtCount(hidden)} chaînes masquées</span>}
+          </div>
+        )}
+
         {channels.length > 0 && (
           <>
             <div role="group" aria-label="Catégories" onWheel={wheelToHorizontal} className="-mx-4 flex shrink-0 gap-2.5 overflow-x-auto px-4 pb-1 sm:-mx-8 sm:px-8">
-              {[ALL, FAVORITES, ...groups].map((g) => (
+              {[ALL, ...groups].map((g) => (
                 <button
                   key={g}
                   type="button"
-                  aria-pressed={group === g && !q}
+                  aria-pressed={activeGroup === g && !q}
                   onClick={() => {
                     setGroup(g);
                     setQuery('');
                   }}
                   className={`h-[52px] shrink-0 rounded-full px-[22px] text-[17px] font-semibold whitespace-nowrap ${
-                    group === g && !q ? 'bg-accent text-white' : 'bg-chip text-soft'
+                    activeGroup === g && !q ? 'bg-accent text-white' : 'bg-chip text-soft'
                   }`}
                 >
                   {g}
@@ -138,7 +177,7 @@ export default function Home({ me }: { me: Me }) {
               ))}
             </div>
 
-            {recent.length > 0 && !q && group === ALL && (
+            {recent.length > 0 && !q && activeGroup === ALL && (
               <section aria-labelledby="h-recent" className="flex flex-col gap-3">
                 <h2 id="h-recent" className="m-0 text-xl font-semibold text-muted">
                   Reprendre
@@ -159,7 +198,7 @@ export default function Home({ me }: { me: Me }) {
 
             <section aria-labelledby="h-channels" className="flex flex-col gap-3">
               <h2 id="h-channels" className="m-0 text-xl font-semibold text-muted">
-                {q ? `Résultats pour « ${query.trim()} »` : group} · {fmtCount(visible.length)} chaînes
+                {q ? `Résultats pour « ${query.trim()} »` : activeGroup} · {fmtCount(visible.length)} chaînes
               </h2>
               <div className="grid grid-cols-[repeat(auto-fill,minmax(230px,1fr))] gap-3 pb-6 sm:gap-4">
                 {visible.map((c) => (
@@ -180,7 +219,7 @@ export default function Home({ me }: { me: Me }) {
                 ))}
               </div>
               {visible.length === 0 && (
-                <Message tone="info">{group === FAVORITES ? 'Aucun favori : touche l’étoile pendant la lecture.' : 'Aucune chaîne.'}</Message>
+                <Message tone="info">Aucune chaîne dans les qualités choisies.</Message>
               )}
             </section>
           </>

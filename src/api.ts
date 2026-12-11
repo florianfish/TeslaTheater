@@ -67,6 +67,8 @@ export interface SourceInfo {
   error: string | null;
   movies: boolean;
   movieCount: number;
+  series: boolean;
+  seriesCount: number;
 }
 
 export interface MovieSummary {
@@ -87,12 +89,33 @@ export interface MovieDetail extends MovieSummary {
   backdrop?: string;
 }
 
-export interface MoviesPage {
+export interface EpisodeInfo {
+  id: string;
+  episode: number;
+  title: string;
+  duration: string;
+  plot: string;
+}
+
+export interface SeriesDetail extends MovieSummary {
+  plot: string;
+  genre: string;
+  backdrop: string;
+  seasons: { season: number; episodes: EpisodeInfo[] }[];
+}
+
+/** Page de catalogue (films ou séries) */
+export interface CatalogPage {
   source: SourceInfo | null;
   groups: { name: string; count: number }[];
   total: number;
-  movies: MovieSummary[];
+  movies?: MovieSummary[];
+  series?: MovieSummary[];
 }
+
+/** « S1 · E2 — Titre » */
+export const episodeLabel = (season: number, e: { episode: number; title: string }) =>
+  `S${season} · E${e.episode || '?'}${e.title ? ` — ${e.title}` : ''}`;
 
 export interface ChannelInfo {
   id: string;
@@ -108,6 +131,7 @@ export interface PreviewResult {
   sample: string[];
   groups: { name: string; count: number; kept: boolean }[];
   movies: { kept: number; total: number; error?: string } | null;
+  series: { kept: number; total: number; error?: string } | null;
 }
 
 /** 5025 s → « 1:23:45 » */

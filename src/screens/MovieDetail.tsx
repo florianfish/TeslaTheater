@@ -1,13 +1,15 @@
 import { useEffect, useState } from 'react';
 import { Play, RotateCcw } from 'lucide-react';
 import { api, fmtTime, type MovieDetail as Detail } from '../api';
+import { isFavItem, toggleFavItem } from '../favorites';
 import { resumeOf } from '../resume';
-import { BackButton, Message } from '../ui';
+import { BackButton, FavoriteButton, Message } from '../ui';
 import { Poster } from './Movies';
 
 export default function MovieDetail({ id }: { id: string }) {
   const [movie, setMovie] = useState<Detail | null>(null);
   const [error, setError] = useState('');
+  const [favorite, setFavorite] = useState(() => isFavItem('movie', id));
   const resume = resumeOf(id);
   const href = `#/film/${encodeURIComponent(id)}/lecture`;
 
@@ -51,6 +53,7 @@ export default function MovieDetail({ id }: { id: string }) {
                     <Play size={24} fill="currentColor" aria-hidden="true" /> Lecture
                   </a>
                 )}
+                <FavoriteButton on={favorite} onToggle={() => setFavorite(toggleFavItem('movie', { id, name: movie.name, poster: movie.poster, year: movie.year }))} />
               </div>
               {movie.plot && <p className="m-0 text-[18px] leading-relaxed text-[#D5D8DE]">{movie.plot}</p>}
               {movie.director && <p className="m-0 text-base text-muted">Réalisation : {movie.director}</p>}

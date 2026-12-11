@@ -8,6 +8,9 @@ import Home from './screens/Home';
 import MovieDetail from './screens/MovieDetail';
 import MoviePlayer from './screens/MoviePlayer';
 import Movies from './screens/Movies';
+import Favorites from './screens/Favorites';
+import SeriesDetail from './screens/SeriesDetail';
+import EpisodePlayer from './screens/EpisodePlayer';
 import Pairing from './screens/Pairing';
 import Pin from './screens/Pin';
 import Player from './screens/Player';
@@ -66,7 +69,16 @@ export default function App() {
   if (me.locked) return <Pin me={me} onUnlocked={refreshMe} />;
 
   if (route.path.startsWith('/chaine/')) return <Player id={decodeURIComponent(route.path.slice(8))} />;
-  if (route.path === '/films') return <Movies me={me} />;
+  if (route.path === '/films') return <Movies key="movies" me={me} kind="movies" />;
+  if (route.path === '/series') return <Movies key="series" me={me} kind="series" />;
+  if (route.path === '/tv') return <Home me={me} />;
+  const serie = route.path.match(/^\/serie\/([^/]+)(?:\/([^/]+))?$/);
+  if (serie) {
+    const id = decodeURIComponent(serie[1]);
+    if (!serie[2]) return <SeriesDetail key={id} id={id} />;
+    const ep = decodeURIComponent(serie[2]);
+    return <EpisodePlayer key={`${id}/${ep}`} seriesId={id} episodeId={ep} start={Number(route.params.get('t')) || 0} />;
+  }
   const film = route.path.match(/^\/film\/([^/]+)(\/lecture)?$/);
   if (film) {
     const id = decodeURIComponent(film[1]);
@@ -74,5 +86,5 @@ export default function App() {
   }
   if (route.path === '/sources') return <Sources />;
   if (route.path === '/appareils') return <Devices me={me} onChange={refreshMe} />;
-  return <Home me={me} />;
+  return <Favorites me={me} />;
 }

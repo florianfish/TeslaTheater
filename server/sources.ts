@@ -3,6 +3,10 @@ import {
   filterChannels,
   filterMovies,
   m3uMovies,
+  m3uSeries,
+  xtreamEpisodeUrl,
+  xtreamSeries,
+  type RawSeries,
   normalizeTags,
   parseM3u,
   xtreamApiUrl,
@@ -21,8 +25,11 @@ import {
   save,
   setChannels,
   setMovies,
+  setSeries,
+  deleteSeries,
   type Channel,
   type Movie,
+  type Series,
   type Source,
   type SourceType,
 } from './store';
@@ -36,6 +43,7 @@ export interface SourceInput {
   password?: string;
   tags?: string[];
   movies?: boolean;
+  series?: boolean;
 }
 
 type Access = { url: string } | XtreamAccess;
@@ -90,28 +98,54 @@ export function accessFromInput(input: SourceInput): Access {
 
 interface Fetched {
   channels: RawChannel[];
-  /** null : films non demandés, ou catalogue injoignable (les films déjà importés sont gardés) */
+  /** null : non demandés, ou catalogue injoignable (ce qui est déjà importé est gardé) */
   movies: RawMovie[] | null;
   movieError?: string;
+  series: RawSeries[] | null;
+  seriesError?: string;
 }
 
-/** Lit la source : chaînes, et films si demandé */
-export async function fetchAll(type: SourceType, access: Access, withMovies: boolean): Promise<Fetched> {
-  const channels = await fetchRaw(type, access);
-  if (!withMovies) return { channels, movies: null };
-  if (type === 'm3u') return { channels, movies: m3uMovies(channels) };
-  const a = access as XtreamAccess;
+export interface Wanted {
+  movies: boolean;
+  series: boolean;
+}
+
+type Category = { category_id: string; category_name: string };
+
+/** Catalogue Xtream (films ou séries) : une erreur ne bloque pas les chaînes */
+async function xtreamCatalog<T>(a: XtreamAccess, catAction: string, listAction: string, map: (cats: Category[], list: never[]) => T[]) {
   try {
-    const [categories, vods] = await Promise.all([
-      fetchJson<{ category_id: string; category_name: string }[]>(xtreamApiUrl(a, 'get_vod_categories')),
-      fetchJson<Parameters<typeof xtreamMovies>[2]>(xtreamApiUrl(a, 'get_vod_streams')),
+    const [categories, list] = await Promise.all([
+      fetchJson<Category[]>(xtreamApiUrl(a, catAction)),
+      fetchJson<never[]>(xtreamApiUrl(a, listAction)),
     ]);
-    if (!Array.isArray(vods)) throw new SourceError('Liste des films Xtream illisible');
-    return { channels, movies: xtreamMovies(a, Array.isArray(categories) ? categories : [], vods) };
+    if (!Array.isArray(list)) throw new SourceError('Catalogue Xtream illisible');
+    return { items: map(Array.isArray(categories) ? categories : [], list) };
   } catch (e) {
-    return { channels, movies: null, movieError: e instanceof SourceError ? e.message : 'Films illisibles' };
+    return { items: null, error: e instanceof SourceError ? e.message : 'Catalogue illisible' };
   }
 }
+
+/** Lit la source : chaînes, et films / séries si demandés */
+export async function fetchAll(type: SourceType, access: Access, wanted: Wanted): Promise<Fetched> {
+  const channels = await fetchRaw(type, access);
+  const out: Fetched = { channels, movies: null, series: null };
+  if (type === 'm3u') {
+    if (wanted.movies) out.movies = m3uMovies(channels);
+    if (wanted.series) out.series = m3uSeries(channels);
+    return out;
+  }
+  const a = access as XtreamAccess;
+  const [movies, series] = await Promise.all([
+    wanted.movies ? xtreamCatalog(a, 'get_vod_categories', 'get_vod_streams', (c, l) => xtreamMovies(a, c, l)) : null,
+    wanted.series ? xtreamCatalog(a, 'get_series_categories', 'get_series', (c, l) => xtreamSeries(c, l)) : null,
+  ]);
+  if (movies) Object.assign(out, { movies: movies.items, movieError: movies.error });
+  if (series) Object.assign(out, { series: series.items, seriesError: series.error });
+  return out;
+}
+
+const wantedOf = (s: { movies?: boolean; series?: boolean }): Wanted => ({ movies: Boolean(s.movies), series: Boolean(s.series) });
 
 /** Récupère toutes les chaînes de la source (en direct seulement pour Xtream) */
 export async function fetchRaw(type: SourceType, access: Access): Promise<RawChannel[]> {
@@ -147,25 +181,29 @@ export function hostOf(type: SourceType, access: Access): string {
 export interface Preview extends Omit<FilterResult, 'kept'> {
   kept: number;
   sample: string[];
-  /** Films gardés / total (si demandés) */
+  /** Films / séries gardés sur le total (si demandés) */
   movies: { kept: number; total: number; error?: string } | null;
+  series: { kept: number; total: number; error?: string } | null;
+}
+
+function catalogPreview<T extends { name: string; group: string }>(wanted: boolean | undefined, items: T[] | null, tags: string[], error?: string) {
+  if (!wanted) return null;
+  if (!items) return { kept: 0, total: 0, error };
+  const r = filterMovies(items, tags);
+  return { kept: r.kept.length, total: r.total };
 }
 
 export async function preview(input: SourceInput): Promise<Preview> {
   const access = accessFromInput(input);
   const tags = normalizeTags(input.tags ?? []);
-  const fetched = await fetchAll(input.type, access, Boolean(input.movies));
+  const fetched = await fetchAll(input.type, access, wantedOf(input));
   const result = filterChannels(fetched.channels, tags);
-  const movies = fetched.movies ? filterMovies(fetched.movies, tags) : null;
   return {
     ...result,
     kept: result.kept.length,
     sample: result.kept.slice(0, 12).map((c) => c.name),
-    movies: movies
-      ? { kept: movies.kept.length, total: movies.total }
-      : input.movies
-        ? { kept: 0, total: 0, error: fetched.movieError }
-        : null,
+    movies: catalogPreview(input.movies, fetched.movies, tags, fetched.movieError),
+    series: catalogPreview(input.series, fetched.series, tags, fetched.seriesError),
   };
 }
 
@@ -190,7 +228,19 @@ const toMovies = (sourceId: string, raw: RawMovie[]): Movie[] =>
     ...(m.vodId ? { vodId: m.vodId } : {}),
   }));
 
-/** Enregistre chaînes et films lus chez le fournisseur */
+const toSeries = (sourceId: string, raw: RawSeries[]): Series[] =>
+  raw.map((s, i) => ({
+    id: `${sourceId}-s${i}`,
+    name: s.name,
+    group: s.group,
+    poster: s.logo,
+    year: s.year,
+    rating: s.rating,
+    ...(s.seriesId ? { seriesId: s.seriesId } : {}),
+    ...(s.episodes ? { episodes: s.episodes.map((e) => ({ ...e, url: encrypt(e.url) })) } : {}),
+  }));
+
+/** Enregistre chaînes, films et séries lus chez le fournisseur */
 function store(source: Source, fetched: Fetched) {
   const result = filterChannels(fetched.channels, source.tags);
   setChannels(source.id, toChannels(source.id, result.kept));
@@ -205,6 +255,16 @@ function store(source: Source, fetched: Fetched) {
   } else {
     source.error = `Films non actualisés : ${fetched.movieError ?? 'catalogue injoignable'}`;
   }
+  if (!source.series) {
+    deleteSeries(source.id);
+    source.seriesCount = 0;
+  } else if (fetched.series) {
+    const series = filterMovies(fetched.series, source.tags).kept;
+    setSeries(source.id, toSeries(source.id, series));
+    source.seriesCount = series.length;
+  } else {
+    source.error = `${source.error ? `${source.error} · ` : ''}Séries non actualisées : ${fetched.seriesError ?? 'catalogue injoignable'}`;
+  }
 }
 
 export const accessOf = (source: Source): Access => JSON.parse(decrypt(source.secret) ?? '{}');
@@ -212,7 +272,7 @@ export const accessOf = (source: Source): Access => JSON.parse(decrypt(source.se
 /** Relit la source chez le fournisseur et remplace ses chaînes */
 export async function refresh(source: Source): Promise<Source> {
   try {
-    store(source, await fetchAll(source.type, accessOf(source), Boolean(source.movies)));
+    store(source, await fetchAll(source.type, accessOf(source), wantedOf(source)));
   } catch (e) {
     source.error = e instanceof SourceError ? e.message : 'Erreur inattendue pendant l’actualisation';
     if (!(e instanceof SourceError)) console.error('Actualisation de la source', source.id, e);
@@ -238,9 +298,11 @@ export async function addSource(input: SourceInput): Promise<Source> {
     error: null,
     movies: Boolean(input.movies),
     movieCount: 0,
+    series: Boolean(input.series),
+    seriesCount: 0,
   };
   // Les chaînes sont lues avant l'enregistrement : une source qui ne répond pas n'est pas ajoutée
-  store(source, await fetchAll(source.type, access, Boolean(source.movies)));
+  store(source, await fetchAll(source.type, access, wantedOf(source)));
   db.sources.push(source);
   save();
   return source;
@@ -251,9 +313,109 @@ export function updateTags(source: Source, tags: string[]) {
   save();
 }
 
-export function setMoviesEnabled(source: Source, enabled: boolean) {
-  source.movies = enabled;
+export function setCatalogEnabled(source: Source, kind: 'movies' | 'series', enabled: boolean) {
+  source[kind] = enabled;
   save();
+}
+
+export interface EpisodeInfo {
+  id: string;
+  episode: number;
+  title: string;
+  duration: string;
+  plot: string;
+}
+
+export interface SeriesInfo {
+  plot: string;
+  genre: string;
+  backdrop: string;
+  poster: string;
+  seasons: { season: number; episodes: EpisodeInfo[] }[];
+}
+
+interface XtreamEpisode {
+  id: string | number;
+  episode_num?: string | number;
+  title?: string;
+  container_extension?: string;
+  season?: string | number;
+  info?: { duration?: string; plot?: string };
+}
+
+// Fiches de séries Xtream : épisodes et extensions des fichiers, gardés en mémoire (bornée)
+const seriesCache = new Map<string, { info: SeriesInfo; ext: Map<string, string> }>();
+
+function groupSeasons(eps: (EpisodeInfo & { season: number })[]) {
+  const seasons = new Map<number, EpisodeInfo[]>();
+  for (const { season, ...e } of eps) {
+    if (!seasons.has(season)) seasons.set(season, []);
+    seasons.get(season)!.push(e);
+  }
+  return [...seasons.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .map(([season, episodes]) => ({ season, episodes: episodes.sort((a, b) => a.episode - b.episode) }));
+}
+
+async function xtreamSeriesInfo(source: Source, s: Series) {
+  const cached = seriesCache.get(s.id);
+  if (cached) return cached;
+  const url = new URL(xtreamApiUrl(accessOf(source) as XtreamAccess, 'get_series_info'));
+  url.searchParams.set('series_id', String(s.seriesId));
+  const data = await fetchJson<{ info?: Record<string, unknown>; episodes?: Record<string, XtreamEpisode[]> | XtreamEpisode[][] }>(url.toString());
+  const i = data?.info ?? {};
+  const ext = new Map<string, string>();
+  const eps: (EpisodeInfo & { season: number })[] = [];
+  for (const [key, list] of Object.entries(data?.episodes ?? {})) {
+    if (!Array.isArray(list)) continue;
+    for (const e of list) {
+      const id = `x${String(e.id).replace(/[^\w-]/g, '')}`;
+      ext.set(id, String(e.container_extension ?? 'mp4'));
+      eps.push({
+        id,
+        season: Number(e.season ?? key) || 1,
+        episode: Number(e.episode_num) || 0,
+        title: String(e.title ?? '').trim(),
+        duration: String(e.info?.duration ?? ''),
+        plot: String(e.info?.plot ?? '').trim().slice(0, 1000),
+      });
+    }
+  }
+  const entry = {
+    info: {
+      plot: String(i.plot ?? '').trim().slice(0, 2000),
+      genre: String(i.genre ?? '').trim(),
+      backdrop: firstString(i.backdrop_path),
+      poster: String(i.cover ?? ''),
+      seasons: groupSeasons(eps),
+    },
+    ext,
+  };
+  if (seriesCache.size > 200) seriesCache.delete(seriesCache.keys().next().value!);
+  seriesCache.set(s.id, entry);
+  return entry;
+}
+
+/** Saisons et épisodes d'une série (lus chez le fournisseur pour Xtream) */
+export async function seriesInfo(source: Source, s: Series): Promise<SeriesInfo> {
+  if (s.episodes) {
+    const eps = s.episodes.map((e, i) => ({ id: `e${i}`, season: e.season, episode: e.episode, title: e.title, duration: '', plot: '' }));
+    return { plot: '', genre: '', backdrop: '', poster: '', seasons: groupSeasons(eps) };
+  }
+  if (source.type !== 'xtream' || !s.seriesId) return { plot: '', genre: '', backdrop: '', poster: '', seasons: [] };
+  return (await xtreamSeriesInfo(source, s)).info;
+}
+
+/** URL du fichier d'un épisode, ou null */
+export async function episodeUrl(source: Source, s: Series, episodeId: string): Promise<string | null> {
+  if (s.episodes) {
+    const e = s.episodes[Number(episodeId.slice(1))];
+    return episodeId.startsWith('e') && e ? decrypt(e.url) : null;
+  }
+  if (!s.seriesId) return null;
+  const { ext } = await xtreamSeriesInfo(source, s);
+  const e = ext.get(episodeId);
+  return e ? xtreamEpisodeUrl(accessOf(source) as XtreamAccess, episodeId.slice(1), e) : null;
 }
 
 export interface MovieInfo {
@@ -327,6 +489,8 @@ export const publicSource = (s: Source) => ({
   totalCount: s.totalCount,
   movies: Boolean(s.movies),
   movieCount: s.movieCount ?? 0,
+  series: Boolean(s.series),
+  seriesCount: s.seriesCount ?? 0,
   updatedAt: s.updatedAt,
   error: s.error,
 });

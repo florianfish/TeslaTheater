@@ -3,6 +3,8 @@ import {
   filterChannels,
   isLive,
   isMovie,
+  m3uSeries,
+  parseEpisodeName,
   isSeparator,
   matchesTags,
   normalizeGroup,
@@ -182,5 +184,23 @@ describe('films', () => {
     const a = { server: 's.tld:8080', username: 'u', password: 'p w' };
     expect(xtreamMovieUrl(a, 5, 'mkv')).toBe('http://s.tld:8080/movie/u/p%20w/5.mkv');
     expect(xtreamMovieUrl(a, 5, '../x')).toBe('http://s.tld:8080/movie/u/p%20w/5.mp4');
+  });
+});
+
+describe('séries', () => {
+  it("lit saison et épisode dans le nom", () => {
+    expect(parseEpisodeName('Le Bureau S02 E05')).toEqual({ show: 'Le Bureau', season: 2, episode: 5, title: '' });
+    expect(parseEpisodeName('Le Bureau - S2E5 - Le retour')).toEqual({ show: 'Le Bureau', season: 2, episode: 5, title: 'Le retour' });
+    expect(parseEpisodeName('Pas un épisode')).toBeNull();
+  });
+
+  it('regroupe les épisodes M3U par série', () => {
+    const series = m3uSeries([
+      { name: 'Show S01 E02', group: 'FR| SÉRIES', logo: '', url: 'http://s/series/u/p/2.mp4' },
+      { name: 'Show S01 E01', group: 'FR| SÉRIES', logo: '', url: 'http://s/series/u/p/1.mp4' },
+      { name: 'Direct', group: 'FR| INFO', logo: '', url: 'http://s/live/u/p/1.m3u8' },
+    ]);
+    expect(series).toHaveLength(1);
+    expect(series[0].episodes!.map((e) => e.episode)).toEqual([1, 2]);
   });
 });

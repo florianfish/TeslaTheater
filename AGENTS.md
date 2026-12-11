@@ -6,7 +6,8 @@ Guide pour les agents IA et les développeurs qui interviennent sur ce dépôt.
 
 - Chaînes **TV en direct** (`isLive` côté M3U, `get_live_streams` pour Xtream).
 - **Films (VOD)**, si la source a l'option `movies` : `isMovie` côté M3U, `get_vod_categories` / `get_vod_streams` pour Xtream, fiche `get_vod_info` lue à la demande. Stockés chiffrés dans `/data/movies/<source>.json`, servis page par page (`/api/movies`). Les fichiers passent par le même relais (plages `Range` transmises).
-- **Pas de séries** : `get_series*` n'est jamais appelé.
+- **Séries**, si la source a l'option `series` : épisodes `/series/` regroupés par nom (`parseEpisodeName`) côté M3U ; `get_series_categories` / `get_series` pour Xtream, saisons et épisodes lus à la demande (`get_series_info`). Stockées dans `/data/series/<source>.json`.
+- Favoris, reprise et choix de qualité (`src/quality.ts`) sont propres à chaque appareil (stockage local du navigateur).
 - **Pas de guide des programmes (EPG)** : choix explicite.
 - Filtre par pays : par préfixe de groupe (`matchesTags`). `FR` garde « FR| SPORT » mais pas « FRANCE » ni « FRENCH » : il faut un séparateur après le préfixe.
 

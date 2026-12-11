@@ -155,7 +155,7 @@ describe('sources', () => {
       body: { type: 'm3u', url: `${iptv.base}/playlist.m3u`, tags: ['FR', 'FRANCE'] },
     });
     expect(r.status).toBe(200);
-    expect(r.body).toMatchObject({ total: 7, live: 5, kept: 3 });
+    expect(r.body).toMatchObject({ total: 9, live: 5, kept: 3 });
     expect(r.body.sample).toEqual(['Info Continu', 'Sport Direct HD', 'Ciné, Prime']);
   });
 
@@ -268,6 +268,52 @@ describe('films', () => {
     expect((await car.call('/api/movies')).body.total).toBe(0);
     await car.call(`/api/sources/${m3u.id}/activate`, { body: {} });
     expect((await car.call('/api/movies')).body.movies.map((m: any) => m.name)).toEqual(['Un film']);
+  });
+});
+
+describe('séries', () => {
+  let xtream: any;
+  let m3u: any;
+
+  it('Xtream : catalogue filtré, saisons et épisodes lus à la demande', async () => {
+    [xtream, m3u] = (await car.call('/api/sources')).body;
+    const r = await car.call(`/api/sources/${xtream.id}/series`, { method: 'PUT', body: { enabled: true } });
+    expect(r.body).toMatchObject({ series: true, seriesCount: 1 });
+    await car.call(`/api/sources/${xtream.id}/activate`, { body: {} });
+    const list = (await car.call('/api/series')).body;
+    expect(list.series).toEqual([expect.objectContaining({ name: 'Les Voisins', year: '2022', rating: '8' })]);
+    expect(list.series[0].poster).toMatch(/^logo\//);
+    const detail = (await car.call(`/api/series/${list.series[0].id}`)).body;
+    expect(detail).toMatchObject({ name: 'Les Voisins', plot: 'Une rue, des voisins.', genre: 'Comédie' });
+    expect(detail.seasons.map((s: any) => [s.season, s.episodes.map((e: any) => e.title)])).toEqual([
+      [1, ['Arrivée', 'La fête']],
+      [2, ['Retour']],
+    ]);
+    const ep = detail.seasons[1].episodes[0];
+    const play = (await car.call(`/api/series/${list.series[0].id}/episodes/${ep.id}/play`)).body;
+    expect(play.kind).toBe('file');
+    expect(play.url).not.toContain(FAKE_PASS);
+    const res = await fetch(`${base}/${play.url}`, { headers: { Range: 'bytes=0-3' } });
+    expect(res.status).toBe(206);
+    expect(res.headers.get('content-type')).toBe('video/webm');
+    expect(iptv.requests.some((q) => q.includes('/series/u/') && q.endsWith('/9002.mkv'))).toBe(true);
+    expect((await car.call(`/api/series/${list.series[0].id}/episodes/x1/play`)).status).toBe(404);
+  });
+
+  it('M3U : épisodes regroupés par série et triés', async () => {
+    const r = await car.call(`/api/sources/${m3u.id}/series`, { method: 'PUT', body: { enabled: true } });
+    expect(r.body.seriesCount).toBe(1);
+    await car.call(`/api/sources/${m3u.id}/activate`, { body: {} });
+    const list = (await car.call('/api/series')).body;
+    expect(list.series.map((s: any) => s.name)).toEqual(['Le Bureau']);
+    const detail = (await car.call(`/api/series/${list.series[0].id}`)).body;
+    expect(detail.seasons).toEqual([
+      { season: 1, episodes: [expect.objectContaining({ episode: 1, title: 'Le départ' }), expect.objectContaining({ episode: 2, title: '' })] },
+    ]);
+    const play = (await car.call(`/api/series/${list.series[0].id}/episodes/${detail.seasons[0].episodes[0].id}/play`)).body;
+    expect((await fetch(`${base}/${play.url}`, { headers: { Range: 'bytes=0-3' } })).status).toBe(206);
+    const disk = fs.readdirSync(path.join(dataDir, 'series')).map((f) => fs.readFileSync(path.join(dataDir, 'series', f), 'utf-8')).join('');
+    expect(disk).not.toMatch(new RegExp(`${FAKE_PASS}|series/u/`));
   });
 });
 

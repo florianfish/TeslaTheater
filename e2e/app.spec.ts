@@ -24,6 +24,9 @@ test('jumelage par QR, code PIN puis accueil', async ({ page, browser }) => {
   for (const d of '1357') await page.getByRole('button', { name: d, exact: true }).click();
 
   // 4. Accueil : aucune source pour l'instant
+  // Arrivée sur les favoris, puis les chaînes
+  await expect(page.getByRole('heading', { name: 'Favoris', exact: true })).toBeVisible();
+  await page.getByRole('link', { name: 'Live TV' }).click();
   await expect(page.getByRole('heading', { name: 'Live TV' })).toBeVisible();
   await expect(page.getByText('Aucune source')).toBeVisible();
   await page.getByRole('link', { name: 'Ajouter une source' }).click();

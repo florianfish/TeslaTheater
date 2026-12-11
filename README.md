@@ -4,10 +4,13 @@ Interface web pour regarder **tes propres chaînes TV et films IPTV** (playlist 
 
 ## Fonctionnalités
 
-- **Sources** : URL M3U ou compte Xtream Codes. **Chaînes TV en direct**, et **films (VOD)** si l'option est cochée. Les séries sont ignorées.
+- **Sources** : URL M3U ou compte Xtream Codes. **Chaînes TV en direct**, et **films (VOD)** et **séries** si les options sont cochées.
 - **Filtre par pays** à l'ajout : garde les groupes qui commencent par `FR`, `FRANCE` (modifiable : `BE`, `CH`…), avec un aperçu du nombre de chaînes et des groupes gardés avant d'enregistrer.
 - **Accueil pensé pour l'écran de la voiture** : grosses cibles tactiles, catégories, recherche, favoris, « Reprendre ».
 - **Films** : affiches par catégorie, recherche, fiche (résumé, genre, durée pour Xtream), lecture avec barre de position, −10 s / +30 s et **reprise** là où on s'était arrêté (mémorisée sur chaque appareil).
+- **Séries** : saisons, épisodes, reprise au dernier épisode vu, épisode suivant enchaîné.
+- **Favoris** (page d'accueil) : chaînes, films et séries favoris, et « Reprendre ».
+- **Qualité** des chaînes : HD par défaut, 4K et RAW (flux de secours) à activer au besoin.
 - **Lecteur plein écran** : HLS (hls.js) et MPEG-TS (mpegts.js), chaîne précédente / suivante, zapping dans le groupe, piste audio, qualité.
 - **Accès privé** :
   - jumelage de chaque appareil par **QR code** validé depuis le téléphone (mot de passe administrateur), ou depuis la barre latérale de Home Assistant ;

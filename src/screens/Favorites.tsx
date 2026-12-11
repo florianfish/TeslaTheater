@@ -1,13 +1,13 @@
-import { useMemo, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Star } from 'lucide-react';
-import { channelName, type ChannelInfo, type Me } from '../api';
+import { api, channelName, type CatalogPage, type ChannelInfo, type Me, type MovieSummary } from '../api';
 import { getFavItems, getFavorites, setBackTarget, type FavItem } from '../favorites';
 import { getResume } from '../resume';
 import { useClock } from '../useClock';
 import { ChannelLogo, Message, wheelToHorizontal } from '../ui';
 import { groupLabel, useChannels } from '../useChannels';
 import { Nav } from './Home';
-import { PosterCard, Poster } from './Movies';
+import { PosterCard, Poster, RECENT } from './Movies';
 
 export function Row({ id, title, more, children }: { id: string; title: string; more?: { href: string; label: string }; children: ReactNode }) {
   return (
@@ -36,7 +36,20 @@ export function Strip({ children }: { children: ReactNode }) {
   );
 }
 
-function Posters({ items, href }: { items: FavItem[]; href: string }) {
+/** Derniers ajouts chez le fournisseur (Xtream) : films et séries */
+function useRecent() {
+  const [recent, setRecent] = useState<{ movies: MovieSummary[]; series: MovieSummary[] }>({ movies: [], series: [] });
+  useEffect(() => {
+    const get = (kind: 'movies' | 'series') =>
+      api<CatalogPage>(`api/${kind}?sort=recent&limit=15`)
+        .then((r) => r[kind] ?? [])
+        .catch(() => []);
+    Promise.all([get('movies'), get('series')]).then(([movies, series]) => setRecent({ movies, series }));
+  }, []);
+  return recent;
+}
+
+function Posters({ items, href }: { items: (FavItem | MovieSummary)[]; href: string }) {
   return (
     <Strip>
       {items.map((m) => (
@@ -62,6 +75,7 @@ export default function Favorites({ me }: { me: Me }) {
     () => getResume().filter((r, i, all) => !r.series || all.findIndex((x) => x.series === r.series) === i).slice(0, 8),
     [],
   );
+  const recent = useRecent();
   const empty = channels.length === 0 && movies.length === 0 && series.length === 0 && resume.length === 0;
 
   return (
@@ -106,6 +120,17 @@ export default function Favorites({ me }: { me: Me }) {
                 </a>
               ))}
             </Strip>
+          </Row>
+        )}
+
+        {recent.movies.length > 0 && (
+          <Row id="h-new-movies" title="Nouveaux films" more={{ href: `#/films?groupe=${RECENT}`, label: 'Tout voir' }}>
+            <Posters items={recent.movies} href="#/film/" />
+          </Row>
+        )}
+        {recent.series.length > 0 && (
+          <Row id="h-new-series" title="Séries mises à jour" more={{ href: `#/series?groupe=${RECENT}`, label: 'Tout voir' }}>
+            <Posters items={recent.series} href="#/serie/" />
           </Row>
         )}
 

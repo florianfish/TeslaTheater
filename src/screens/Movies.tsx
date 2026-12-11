@@ -29,6 +29,9 @@ const TEXT = {
   series: { title: 'Séries', one: 'série', many: 'séries', all: 'Toutes les séries', href: '#/serie/', search: 'Rechercher une série…', option: 'Séries' },
 };
 
+/** Catégorie spéciale : les derniers ajouts chez le fournisseur */
+export const RECENT = '__recent';
+
 export function PosterCard({ m, href }: { m: { id: string; name: string; poster: string; year?: string; rating?: string; versions?: number }; href: string }) {
   return (
     <a href={`${href}${encodeURIComponent(m.id)}`} className="flex min-w-0 flex-col gap-2 text-[#F2F3F5]">
@@ -65,6 +68,7 @@ export default function Catalog({ me, kind }: { me: Me; kind: CatalogKind }) {
     try {
       const qs = new URLSearchParams({ offset: String(offset), limit: String(PAGE) });
       if (q) qs.set('q', q);
+      else if (group === RECENT) qs.set('sort', 'recent');
       else if (group) qs.set('group', group);
       const r = await api<CatalogPage>(`api/${kind}?${qs}`);
       const list = r[kind] ?? [];
@@ -96,7 +100,7 @@ export default function Catalog({ me, kind }: { me: Me; kind: CatalogKind }) {
 
   const groups = (page?.groups ?? []).map((g) => ({ ...g, label: groupLabel(g.name, tags) }));
   const allCount = groups.reduce((n, g) => n + g.count, 0);
-  const current = groups.find((g) => g.name === group);
+  const current = group === RECENT ? { label: 'Nouveautés' } : groups.find((g) => g.name === group);
 
   return (
     <div className="flex h-full flex-col-reverse overflow-hidden sm:flex-row">
@@ -144,7 +148,11 @@ export default function Catalog({ me, kind }: { me: Me; kind: CatalogKind }) {
         {allCount > 0 && (
           <>
             <div role="group" aria-label="Catégories" onWheel={wheelToHorizontal} className="-mx-4 flex shrink-0 gap-2.5 overflow-x-auto px-4 pb-1 sm:-mx-8 sm:px-8">
-              {[{ name: '', label: kind === 'series' ? 'Toutes' : 'Tous', count: allCount }, ...groups].map((g) => (
+              {[
+                { name: '', label: kind === 'series' ? 'Toutes' : 'Tous', count: allCount },
+                ...(page?.hasRecent ? [{ name: RECENT, label: 'Nouveautés', count: 0 }] : []),
+                ...groups,
+              ].map((g) => (
                 <button
                   key={g.name || '*'}
                   type="button"

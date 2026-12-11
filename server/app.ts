@@ -91,7 +91,7 @@ const publicMovie = (m: Movie) => ({ id: m.id, name: m.name, group: m.group, pos
 const publicSeries = (s: Series) => ({ id: s.id, name: s.name, group: s.group, poster: logoPath(s.poster), year: s.year, rating: s.rating });
 
 /** Page d'un catalogue (films ou séries) de la source active : catégories, recherche, pagination */
-function catalogPage<T extends { id: string; name: string; group: string; year: string }>(
+function catalogPage<T extends { id: string; name: string; group: string; year: string; added?: number }>(
   req: Request,
   res: Response,
   get: (sourceId: string) => T[],
@@ -122,12 +122,16 @@ function catalogPage<T extends { id: string; name: string; group: string; year: 
   }
   const group = str(req.query.group, 200);
   const q = fold(str(req.query.q, 100).trim());
-  const list = firstOnly(all.filter((m) => (q ? fold(m.name).includes(q) : !group || m.group === group)));
+  // sort=recent : les plus récents chez le fournisseur (Xtream seulement : les M3U n'ont pas de date)
+  const recent = req.query.sort === 'recent';
+  const filtered = all.filter((m) => (q ? fold(m.name).includes(q) : !group || m.group === group));
+  const list = firstOnly(recent ? filtered.filter((m) => m.added).sort((a, b) => b.added! - a.added!) : filtered);
   const offset = Math.max(0, Number(req.query.offset) || 0);
   const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 60));
   res.json({
     source: publicSource(source),
     groups: [...counts.entries()].map(([name, keys]) => ({ name, count: keys.size })),
+    hasRecent: all.some((m) => m.added),
     total: list.length,
     [key]: list.slice(offset, offset + limit).map((m) => {
       const versions = index?.groups.get(versionKeyOf(m))?.length ?? 1;

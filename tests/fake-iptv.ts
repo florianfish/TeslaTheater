@@ -77,11 +77,11 @@ export async function startFakeIptv() {
       }
       if (action === 'get_vod_streams') {
         return send(200, 'application/json', JSON.stringify([
-          { stream_id: 21, name: 'Été indien (2021)', stream_icon: `${base}/logo.png`, category_id: '30', container_extension: 'mp4', rating: '7.4' },
+          { stream_id: 21, name: 'Été indien (2021)', stream_icon: `${base}/logo.png`, category_id: '30', container_extension: 'mp4', rating: '7.4', added: '1700000000' },
           { stream_id: 22, name: '##### NOUVEAUTÉS #####', category_id: '30', container_extension: 'mp4' },
-          { stream_id: 23, name: 'Le Grand Voyage', category_id: '30', container_extension: 'mkv', year: '2019', rating: 0 },
+          { stream_id: 23, name: 'Le Grand Voyage', category_id: '30', container_extension: 'mkv', year: '2019', rating: 0, added: '1710000000' },
           { stream_id: 24, name: 'English Movie', category_id: '31', container_extension: 'mp4' },
-          { stream_id: 25, name: 'Été Indien 4K VOSTFR (2021)', category_id: '30', container_extension: 'mkv' },
+          { stream_id: 25, name: 'Été Indien 4K VOSTFR (2021)', category_id: '30', container_extension: 'mkv', added: 1705000000 },
         ]));
       }
       if (action === 'get_series_categories') {
@@ -92,7 +92,7 @@ export async function startFakeIptv() {
       }
       if (action === 'get_series') {
         return send(200, 'application/json', JSON.stringify([
-          { series_id: 501, name: 'Les Voisins (2022)', cover: `${base}/logo.png`, category_id: '40', rating: '8' },
+          { series_id: 501, name: 'Les Voisins (2022)', cover: `${base}/logo.png`, category_id: '40', rating: '8', last_modified: '1712000000' },
           { series_id: 502, name: 'English Show', category_id: '41' },
         ]));
       }

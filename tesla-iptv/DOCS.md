@@ -61,6 +61,8 @@ Cocher **Importer aussi les films (VOD)** et **Importer aussi les séries** à l
 
 Les versions d'un même film (« Dune », « Dune 4K HDR », « FR - Dune VOSTFR »…) n'ont qu'une affiche dans le catalogue. Leur fiche liste chaque version avec sa définition, ses langues et ses sous-titres : toucher une version pour la choisir, puis **Lecture**. Les fichiers sont analysés l'un après l'autre (une connexion à la fois chez le fournisseur).
 
+Les **Favoris** affichent aussi les rangées **Nouveaux films** et **Séries mises à jour** (les plus récents ajoutés chez le fournisseur), et une puce **Nouveautés** dans les catalogues Films et Séries les liste tous. Il faut un compte Xtream (une liste M3U ne donne pas de date) ; pour un catalogue déjà importé, toucher le bouton d’actualisation de la source pour récupérer les dates.
+
 Le menu **Séries** fonctionne comme les films : fiche avec saisons et épisodes, reprise au dernier épisode vu, épisode suivant lancé à la fin.
 
 Le menu **Films** affiche les affiches par catégorie, avec une recherche. La fiche d'un film (résumé, genre, durée : comptes Xtream seulement) propose **Lecture**, ou **Reprendre** à l'endroit où on s'était arrêté sur cet appareil.

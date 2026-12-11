@@ -120,6 +120,8 @@ export interface SeriesDetail extends MovieSummary {
 export interface CatalogPage {
   source: SourceInfo | null;
   groups: { name: string; count: number }[];
+  /** Dates d'ajout connues (Xtream) : catégorie « Nouveautés » possible */
+  hasRecent?: boolean;
   total: number;
   movies?: MovieSummary[];
   series?: MovieSummary[];

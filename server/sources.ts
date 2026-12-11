@@ -227,6 +227,7 @@ const toMovies = (sourceId: string, raw: RawMovie[]): Movie[] =>
     rating: m.rating,
     url: encrypt(m.url),
     ...(m.vodId ? { vodId: m.vodId } : {}),
+    ...(m.added ? { added: m.added } : {}),
   }));
 
 const toSeries = (sourceId: string, raw: RawSeries[]): Series[] =>
@@ -238,6 +239,7 @@ const toSeries = (sourceId: string, raw: RawSeries[]): Series[] =>
     year: s.year,
     rating: s.rating,
     ...(s.seriesId ? { seriesId: s.seriesId } : {}),
+    ...(s.added ? { added: s.added } : {}),
     ...(s.episodes ? { episodes: s.episodes.map((e) => ({ ...e, url: encrypt(e.url) })) } : {}),
   }));
 

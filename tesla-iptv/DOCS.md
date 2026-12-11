@@ -70,6 +70,10 @@ Formats : le navigateur lit les MP4 (H.264 / AAC) et la plupart des MKV en H.264
 - **Sous-titres** intégrés au fichier (SRT, ASS, WebVTT) : bouton **Sous-titres** du lecteur, lui aussi affiché quand la fiche a été ouverte avant. Ils passent par la conversion du serveur. Les sous-titres en image (PGS, VobSub, fréquents sur les Blu-ray) ne sont pas lisibles.
 - Image en **HEVC (H.265)** : peut ne pas s'afficher (signalé sur la fiche). La conversion de l'image demanderait trop de calcul au Khadas : choisir alors une autre version du film chez le fournisseur.
 
+## Secours automatique
+
+Quand une chaîne ne répond pas (introuvable chez le fournisseur, ou aucune image pendant 12 secondes), le lecteur passe tout seul sur une autre version de la même chaîne : « TF1 HD » → « TF1 » d'une autre catégorie → « TF1 4K » → « VIP: TF1 RAW ». Un message indique la version choisie. Chaque version n'est essayée qu'une fois ; choisir une chaîne à la main repart de zéro.
+
 ## Audio seul
 
 Dans le lecteur d'une chaîne, **Audio seul** coupe l'image : l'add-on ne garde que le son (ffmpeg, AAC 128 kbit/s) et l'écran affiche seulement le nom de la chaîne. Le débit tombe à environ 0,13 Mbit/s, et rien n'est à l'écran : c'est le mode pour écouter une chaîne d'info ou un match en roulant. Le mode reste actif en zappant ; **Revenir à la vidéo** le quitte.

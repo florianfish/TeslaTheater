@@ -24,6 +24,9 @@ jobs:
       - name: Typage (lint)
         run: npm run lint
 
+      - name: Installer ffmpeg (détail son / vidéo, conversion du son)
+        run: command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg)
+
       - name: Tests unitaires et API (Vitest)
         run: npm test
 
@@ -80,6 +83,9 @@ jobs:
           test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d "$(jq -n --arg pw "$ADMIN_PW" '{password: $pw}')" http://localhost:3000/api/admin/login)" = "200"
           # Clé de chiffrement créée dans le dossier persistant
           test -s data/secret.key
+          # ffmpeg présent dans l'image (conversion du son)
+          docker exec tiptv ffmpeg -hide_banner -encoders | grep -q ' aac '
+          docker exec tiptv ffprobe -version > /dev/null
 
       - name: Journal du conteneur
         if: always()

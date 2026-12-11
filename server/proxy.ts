@@ -9,7 +9,7 @@ import { load } from './store';
 // et rattachée à un jeton signé qui expire et qui tombe si l'appareil est révoqué.
 
 const TOKEN_HOURS = 8;
-const USER_AGENT = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36';
+export const USER_AGENT = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36';
 
 interface StreamToken {
   /** Appareil (id) ou « admin » */
@@ -22,7 +22,7 @@ export function streamToken(deviceId: string): string {
   return sign({ d: deviceId, e: Date.now() + TOKEN_HOURS * 3_600_000 } satisfies StreamToken);
 }
 
-function tokenValid(token: string): boolean {
+export function tokenValid(token: string): boolean {
   const t = verify<StreamToken>(token);
   if (!t || typeof t.e !== 'number' || t.e < Date.now()) return false;
   return t.d === 'admin' || load().devices.some((d) => d.id === t.d && Date.parse(d.expiresAt) > Date.now());

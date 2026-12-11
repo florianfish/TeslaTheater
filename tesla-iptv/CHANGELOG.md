@@ -1,5 +1,11 @@
 # Changelog
 
+## À venir
+
+- Films et séries : la fiche affiche le **détail son et vidéo** (définition, codec, pistes audio et langues), avec un avertissement si le navigateur ne peut pas lire l'image (HEVC) ou le son.
+- **Son AC3 / DTS** : bouton « Activer le son » dans le lecteur. Le serveur convertit la piste en AAC stéréo pendant la lecture (ffmpeg, image recopiée sans réencodage). La conversion démarre d'elle-même quand le format est déjà connu, et un déplacement dans le film la relance à la nouvelle position.
+- ffmpeg est ajouté à l'image de l'add-on.
+
 ## 1.3.0
 
 - Lecteur : débit de la lecture en cours (Mbit/s) affiché à côté de « Directe » / « Via le serveur », pour les chaînes, films et épisodes.

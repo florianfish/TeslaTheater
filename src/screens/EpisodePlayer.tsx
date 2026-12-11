@@ -24,6 +24,7 @@ export default function EpisodePlayer({ seriesId, episodeId, start }: { seriesId
     <VodPlayer
       resumeId={`${seriesId}/${episodeId}`}
       playApi={`api/series/${encodeURIComponent(seriesId)}/episodes/${encodeURIComponent(episodeId)}/play`}
+      mediaApi={`api/series/${encodeURIComponent(seriesId)}/episodes/${encodeURIComponent(episodeId)}/media`}
       back={`#/serie/${encodeURIComponent(seriesId)}`}
       meta={meta}
       start={start}

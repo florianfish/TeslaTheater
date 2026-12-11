@@ -5,6 +5,7 @@ import type { AddressInfo } from 'net';
 import type { Server } from 'http';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { randomBytes } from 'crypto';
+import { spawnSync } from 'child_process';
 import { FAKE_PASS, startFakeIptv } from './fake-iptv';
 
 // Valeurs jetables générées à chaque exécution
@@ -316,6 +317,75 @@ describe('séries', () => {
     expect((await fetch(`${base}/${play.url}`, { headers: { Range: 'bytes=0-3' } })).status).toBe(206);
     const disk = fs.readdirSync(path.join(dataDir, 'series')).map((f) => fs.readFileSync(path.join(dataDir, 'series', f), 'utf-8')).join('');
     expect(disk).not.toMatch(new RegExp(`${FAKE_PASS}|series/u/`));
+  });
+});
+
+describe('détail son / vidéo et conversion du son', () => {
+  const ffmpeg = spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' }).status === 0;
+
+  it('Xtream : pistes annoncées par le fournisseur (film et épisode)', async () => {
+    const [xtream, m3u] = (await car.call('/api/sources')).body;
+    await car.call(`/api/sources/${xtream.id}/movies`, { method: 'PUT', body: { enabled: true } });
+    await car.call(`/api/sources/${xtream.id}/activate`, { body: {} });
+    try {
+      const movie = (await car.call('/api/movies')).body.movies[0];
+      const m = (await car.call(`/api/movies/${movie.id}/media`)).body;
+      expect(m).toMatchObject({
+        known: true,
+        video: { codec: 'hevc', width: 3840, height: 2160 },
+        audio: [{ codec: 'eac3', channels: 6, language: 'fre' }],
+        duration: 6120,
+        videoOk: false,
+        audioOk: false,
+        convert: ffmpeg,
+      });
+      // La fiche du film ne mélange pas ces infos
+      expect((await car.call(`/api/movies/${movie.id}`)).body.media).toBeUndefined();
+      const series = (await car.call('/api/series')).body.series[0];
+      const ep = (await car.call(`/api/series/${series.id}/episodes/x9001/media`)).body;
+      expect(ep).toMatchObject({ known: true, video: { codec: 'h264', height: 720 }, audio: [{ codec: 'aac' }], videoOk: true, audioOk: true, convert: false });
+      expect((await stranger.call(`/api/movies/${movie.id}/media`)).status).toBe(401);
+    } finally {
+      await car.call(`/api/sources/${xtream.id}/movies`, { method: 'PUT', body: { enabled: false } });
+      await car.call(`/api/sources/${m3u.id}/activate`, { body: {} });
+    }
+  });
+
+  it.skipIf(!ffmpeg)('M3U : pistes lues par ffprobe, son AC3 converti en AAC (MP4)', async () => {
+    const mkv = path.join(dataDir, 'clip.mkv');
+    const made = spawnSync('ffmpeg', [
+      '-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=320x240:rate=25', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000',
+      '-t', '6', '-c:v', 'libx264', '-g', '25', '-pix_fmt', 'yuv420p', '-c:a', 'ac3', '-ac', '6', '-metadata:s:a:0', 'language=fre', '-y', mkv,
+    ]);
+    expect(made.status).toBe(0);
+    iptv.setMovie(fs.readFileSync(mkv));
+
+    const movie = (await car.call('/api/movies')).body.movies[0];
+    expect(movie.name).toBe('Un film');
+    // Le lecteur ne déclenche pas d'analyse : rien n'est encore connu
+    expect((await car.call(`/api/movies/${movie.id}/media?probe=0`)).body).toEqual({ known: false, convert: false, canConvert: true });
+    const m = (await car.call(`/api/movies/${movie.id}/media`)).body;
+    expect(m).toMatchObject({ known: true, video: { codec: 'h264', width: 320, height: 240 }, audio: [{ codec: 'ac3', channels: 6, language: 'fre' }], videoOk: true, audioOk: false, convert: true });
+    expect(m.duration).toBeCloseTo(6, 0);
+    expect((await car.call(`/api/movies/${movie.id}/media?probe=0`)).body.known).toBe(true);
+    expect(JSON.stringify(m)).not.toMatch(/127\.0\.0\.1|\/movie\//);
+
+    const play = (await car.call(`/api/movies/${movie.id}/play`)).body;
+    const res = await fetch(`${base}/${play.url.replace(/^stream\//, 'transcode/')}?t=2`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toBe('video/mp4');
+    const out = Buffer.from(await res.arrayBuffer());
+    expect(out.subarray(4, 8).toString()).toBe('ftyp');
+    const mp4 = path.join(dataDir, 'out.mp4');
+    fs.writeFileSync(mp4, out);
+    const probe = spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_name,channels', '-of', 'json', mp4], { encoding: 'utf-8' });
+    const streams = JSON.parse(probe.stdout).streams;
+    expect(streams).toEqual([expect.objectContaining({ codec_name: 'h264' }), expect.objectContaining({ codec_name: 'aac', channels: 2 })]);
+
+    // Même protection que le relais : jeton signé, lien chiffré
+    const [, token, ref] = play.url.split('/');
+    expect((await fetch(`${base}/transcode/faux.jeton/${ref}`)).status).toBe(403);
+    expect((await fetch(`${base}/transcode/${token}/${Buffer.from('http://exemple.com/').toString('base64url')}`)).status).toBe(400);
   });
 });
 

@@ -9,6 +9,7 @@ Interface web pour regarder **tes propres chaînes TV et films IPTV** (playlist 
 - **Accueil pensé pour l'écran de la voiture** : grosses cibles tactiles, catégories, recherche, favoris, « Reprendre ».
 - **Films** : affiches par catégorie, recherche, fiche (résumé, genre, durée pour Xtream), lecture avec barre de position, −10 s / +30 s et **reprise** là où on s'était arrêté (mémorisée sur chaque appareil).
 - **Séries** : saisons, épisodes, reprise au dernier épisode vu, épisode suivant enchaîné.
+- **Son et vidéo** : détail des pistes sur chaque fiche ; son AC3 / DTS converti en AAC à la volée par ffmpeg (image non réencodée).
 - **Favoris** (page d'accueil) : chaînes, films et séries favoris, et « Reprendre ».
 - **Qualité** des chaînes : HD par défaut, 4K et RAW (flux de secours) à activer au besoin.
 - **Lecteur plein écran** : HLS (hls.js) et MPEG-TS (mpegts.js), chaîne précédente / suivante, zapping dans le groupe, piste audio, qualité.
@@ -46,7 +47,7 @@ La version 1.0.0 est déjà dans `config.yaml` : pour la toute première image, 
 
 ## Développement
 
-Prérequis : Node.js 24 (`.nvmrc`).
+Prérequis : Node.js 24 (`.nvmrc`), et ffmpeg pour le détail son / vidéo et la conversion du son (facultatif : sans lui, ces fonctions sont simplement absentes).
 
 ```bash
 npm ci --legacy-peer-deps
@@ -76,6 +77,7 @@ server/playlist.ts        Lecture M3U / Xtream, filtre TV en direct, filtre par 
 server/sources.ts         Ajout, aperçu, actualisation des sources
 server/auth.ts            Jumelage QR, code PIN, sessions, Ingress HA (172.30.32.2 = admin)
 server/proxy.ts           Relais des flux et des logos
+server/media.ts           Détail son / vidéo (Xtream, ffprobe), conversion du son AC3/DTS → AAC (ffmpeg)
 src/                      React 19 + Tailwind 4 (écrans : Pairing, Pin, Home, Player, Sources, Devices, Approve)
 tesla-iptv/               Add-on Home Assistant (config.yaml, DOCS, CHANGELOG, traductions)
 ```
@@ -94,5 +96,7 @@ tesla-iptv/               Add-on Home Assistant (config.yaml, DOCS, CHANGELOG, t
 | `GET/POST/PUT/DELETE` | `/api/sources…` | appareil déverrouillé ou administrateur |
 | `GET/DELETE` | `/api/devices…` | appareil déverrouillé ou administrateur |
 | `POST` | `/api/devices/revoke-all` | administrateur |
+| `GET` | `/api/movies…`, `/api/series…` (dont `…/media`) | appareil déverrouillé ou administrateur |
 | `GET` | `/stream/:jeton/:ref` | jeton de lecture signé (appareil non révoqué) |
+| `GET` | `/transcode/:jeton/:ref?t=` | jeton de lecture signé (conversion du son par ffmpeg) |
 | `GET` | `/logo/:ref` | appareil déverrouillé ou administrateur |

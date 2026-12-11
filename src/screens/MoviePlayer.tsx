@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Hls from 'hls.js';
-import { ChevronLeft, Maximize, Pause, Play, RotateCcw, RotateCw, VolumeX } from 'lucide-react';
+import { ChevronLeft, Maximize, Pause, Play, RotateCcw, RotateCw, Volume2, VolumeX } from 'lucide-react';
 import { api, fmtTime, type MovieDetail } from '../api';
 import { saveResume } from '../resume';
 import { fmtMbps, useBitrate } from '../bitrate';
 import { DIRECT_TIMEOUT_MS, directCandidate, markDirectFailed, viaLabel, type Via } from '../direct';
+import type { MediaView } from '../media';
 
 interface PlayInfo {
   url: string;
@@ -32,13 +33,18 @@ export default function MoviePlayer({ id, start }: { id: string; start: number }
       .then((m) => setMeta({ name: m.name, poster: m.poster, href: `#/film/${encodeURIComponent(id)}` }))
       .catch(() => {});
   }, [id]);
-  return <VodPlayer resumeId={id} playApi={`api/movies/${encodeURIComponent(id)}/play`} back={`#/film/${encodeURIComponent(id)}`} meta={meta} start={start} />;
+  return <VodPlayer resumeId={id} playApi={`api/movies/${encodeURIComponent(id)}/play`} mediaApi={`api/movies/${encodeURIComponent(id)}/media`} back={`#/film/${encodeURIComponent(id)}`} meta={meta} start={start} />;
 }
 
-/** Lecteur de fichiers (films, épisodes) : barre de position, sauts, reprise */
+/**
+ * Lecteur de fichiers (films, épisodes) : barre de position, sauts, reprise.
+ * Son AC3/DTS (illisible par le navigateur) : le serveur peut le convertir en AAC à la volée (ffmpeg).
+ * Le flux converti démarre à une position donnée (offset) : un déplacement relance la conversion.
+ */
 export function VodPlayer({
   resumeId,
   playApi,
+  mediaApi,
   back,
   meta,
   start,
@@ -46,6 +52,8 @@ export function VodPlayer({
 }: {
   resumeId: string;
   playApi: string;
+  /** Détail son / vidéo (conversion du son d'emblée si la piste est illisible) */
+  mediaApi: string;
   back: string;
   meta: VodMeta | null;
   start: number;
@@ -71,6 +79,18 @@ export function VodPlayer({
   const mbps = useBitrate(videoRef);
   const movieRef = useRef<VodMeta | null>(meta);
   movieRef.current = meta;
+  // Conversion du son : position de départ du flux converti, durée totale (le flux converti ne la connaît pas)
+  const [converting, setConverting] = useState(false);
+  const [canConvert, setCanConvert] = useState(false);
+  const convertRef = useRef(false);
+  const offsetRef = useRef(0);
+  const totalRef = useRef(0);
+  const convertAt = useRef<((at: number) => void) | null>(null);
+  const seekTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const pendingSeek = useRef(false);
+  /** Position dans le film (le flux converti commence à offset) */
+  const pos = () => offsetRef.current + (videoRef.current?.currentTime ?? 0);
+  const total = () => (convertRef.current ? totalRef.current : videoRef.current?.duration) || 0;
 
   const showOverlay = useCallback(() => {
     setOverlay(true);
@@ -81,8 +101,9 @@ export function VodPlayer({
   const remember = useCallback(() => {
     const v = videoRef.current;
     const m = movieRef.current;
-    if (!v || !m || !v.duration || !Number.isFinite(v.duration)) return;
-    saveResume({ id, name: m.name, poster: m.poster, href: m.href, series: m.series, label: m.subtitle, t: v.currentTime, d: v.duration });
+    const d = convertRef.current ? totalRef.current : v?.duration;
+    if (!v || !m || !d || !Number.isFinite(d)) return;
+    saveResume({ id, name: m.name, poster: m.poster, href: m.href, series: m.series, label: m.subtitle, t: offsetRef.current + v.currentTime, d });
   }, [id]);
 
   useEffect(() => {
@@ -90,15 +111,24 @@ export function VodPlayer({
     let stop = () => {};
     let cancelled = false;
     let watchdog: ReturnType<typeof setTimeout> | undefined;
-    api<PlayInfo>(playApi)
-      .then(({ url, kind, direct }) => {
+    convertRef.current = false;
+    offsetRef.current = 0;
+    totalRef.current = 0;
+    setConverting(false);
+    setNoSound(false);
+    // Détail déjà connu seulement (?probe=0) : pas d'analyse du fichier pendant la lecture
+    Promise.all([api<PlayInfo>(playApi), api<MediaView>(`${mediaApi}?probe=0`).catch(() => null)])
+      .then(([{ url, kind, direct }, media]) => {
         if (cancelled) return;
+        if (media?.duration) totalRef.current = media.duration;
+        const convertible = kind === 'file' && Boolean(media?.canConvert);
+        setCanConvert(convertible);
         // src : adresse directe (option activée, hôte pas déjà en échec), sinon le relais du serveur
         const begin = async (src: string, isDirect: boolean, at: number) => {
           stop();
           clearTimeout(watchdog);
           loaded.current = false;
-          seekTo.current = at;
+          seekTo.current = convertRef.current ? 0 : at;
           setVia(isDirect ? 'direct' : 'relay');
           let switched = false;
           // Échec en direct (contenu mixte, réseau, rien de lu) : relais à la même position, sans message
@@ -139,6 +169,19 @@ export function VodPlayer({
           }
           if (!switched) video.play().catch(() => setPaused(true));
         };
+        // Flux converti par le serveur (son AAC), à partir de at
+        convertAt.current = convertible
+          ? (at: number) => {
+              convertRef.current = true;
+              offsetRef.current = Math.max(0, Math.floor(at));
+              pendingSeek.current = false;
+              setConverting(true);
+              setNoSound(false);
+              setError('');
+              begin(`${url.replace(/^stream\//, 'transcode/')}?t=${offsetRef.current}`, false, 0);
+            }
+          : null;
+        if (media?.convert && convertAt.current) return convertAt.current(start);
         const candidate = directCandidate(direct);
         begin(candidate ?? url, Boolean(candidate), start);
       })
@@ -149,30 +192,48 @@ export function VodPlayer({
     return () => {
       cancelled = true;
       clearTimeout(watchdog);
+      clearTimeout(seekTimer.current);
+      convertAt.current = null;
       fallbackRef.current = null;
       remember();
       clearInterval(save);
       window.removeEventListener('pagehide', remember);
       stop();
     };
-  }, [id, playApi, start, remember]);
+  }, [id, playApi, mediaApi, start, remember]);
 
   // Pistes audio AC3 / DTS : la vidéo défile mais le navigateur ne décode pas le son
   useEffect(() => {
-    if (paused || waiting || noSound) return;
+    if (paused || waiting || noSound || converting) return;
     const timer = setTimeout(() => {
       const v = videoRef.current as (HTMLVideoElement & { webkitAudioDecodedByteCount?: number }) | null;
       if (v && v.webkitAudioDecodedByteCount === 0 && v.currentTime > 3) setNoSound(true);
     }, 6000);
     return () => clearTimeout(timer);
-  }, [paused, waiting, noSound]);
+  }, [paused, waiting, noSound, converting]);
 
   const video = () => videoRef.current!;
   const seek = (to: number) => {
     const v = video();
-    v.currentTime = Math.max(0, Math.min(to, (v.duration || to) - 1));
-    setTime(v.currentTime);
+    const target = Math.max(0, Math.min(to, (total() || to + 1) - 1));
+    setTime(target);
     showOverlay();
+    if (!convertRef.current) {
+      v.currentTime = target;
+      return;
+    }
+    // Flux converti : saut dans la partie déjà reçue, sinon nouvelle conversion à cette position
+    const local = target - offsetRef.current;
+    const b = v.buffered;
+    for (let i = 0; i < b.length; i++) {
+      if (local >= b.start(i) && local <= b.end(i) - 1) {
+        v.currentTime = local;
+        return;
+      }
+    }
+    pendingSeek.current = true;
+    clearTimeout(seekTimer.current);
+    seekTimer.current = setTimeout(() => convertAt.current?.(target), 400);
   };
   const togglePlay = () => {
     const v = video();
@@ -198,11 +259,13 @@ export function VodPlayer({
         playsInline
         onClick={togglePlay}
         onLoadedMetadata={(e) => {
-          setDuration(e.currentTarget.duration);
+          const d = e.currentTarget.duration;
+          if (!convertRef.current && Number.isFinite(d)) totalRef.current = d;
+          setDuration(total());
           if (seekTo.current > 0 && e.currentTarget.currentTime < 1) e.currentTarget.currentTime = seekTo.current;
         }}
-        onDurationChange={(e) => setDuration(e.currentTarget.duration)}
-        onTimeUpdate={(e) => setTime(e.currentTarget.currentTime)}
+        onDurationChange={() => setDuration(total())}
+        onTimeUpdate={() => !pendingSeek.current && setTime(pos())}
         onPlay={() => setPaused(false)}
         onPause={() => {
           setPaused(true);
@@ -224,6 +287,7 @@ export function VodPlayer({
         }}
         onError={() => {
           if (fallbackRef.current) return fallbackRef.current();
+          if (convertRef.current) return setError('La conversion du son a échoué. Réessaie, ou choisis une autre version du film.');
           setError('Cette vidéo n’est pas lisible par le navigateur (format non pris en charge, souvent un MKV en HEVC). Essaie une autre version.');
         }}
       />
@@ -243,7 +307,7 @@ export function VodPlayer({
             <span className="truncate text-lg font-bold lg:text-2xl">{meta?.name ?? ''}</span>
             {(meta?.subtitle || via) && (
               <span className="truncate text-sm text-soft lg:text-base">
-                {[meta?.subtitle, via && viaLabel(via), mbps !== null && fmtMbps(mbps)].filter(Boolean).join(' · ')}
+                {[meta?.subtitle, via && viaLabel(via), converting && 'Son converti', mbps !== null && fmtMbps(mbps)].filter(Boolean).join(' · ')}
               </span>
             )}
           </span>
@@ -251,12 +315,6 @@ export function VodPlayer({
             <Maximize size={26} aria-hidden="true" />
           </button>
         </div>
-
-        {noSound && (
-          <p role="status" className="absolute top-20 left-1/2 m-0 flex max-w-[90%] -translate-x-1/2 items-center gap-2 rounded-2xl bg-black/80 px-4 py-2.5 text-[15px] lg:top-32 lg:text-base">
-            <VolumeX size={20} className="shrink-0" aria-hidden="true" /> Pas de son ? La piste audio de ce fichier (AC3/DTS) n’est pas lue par le navigateur.
-          </p>
-        )}
 
         <div className="absolute inset-x-0 bottom-0 flex flex-col gap-2 bg-gradient-to-t from-black/90 to-transparent px-4 pt-10 pb-4 lg:gap-4 lg:px-8 lg:pb-7">
           <div className="flex items-center gap-3 text-[15px] font-semibold tabular-nums lg:text-lg">
@@ -275,20 +333,34 @@ export function VodPlayer({
             <span className="w-[4.5em] text-muted">-{fmtTime(Math.max(0, duration - time))}</span>
           </div>
           <div className="flex items-center justify-center gap-4 lg:gap-8">
-            <button type="button" aria-label="Reculer de 10 secondes" onClick={() => seek(video().currentTime - 10)} className={`h-14 w-14 lg:h-[72px] lg:w-[72px] ${round}`}>
+            <button type="button" aria-label="Reculer de 10 secondes" onClick={() => seek(pos() - 10)} className={`h-14 w-14 lg:h-[72px] lg:w-[72px] ${round}`}>
               <RotateCcw size={28} aria-hidden="true" />
               <span className="sr-only">10 s</span>
             </button>
             <button type="button" aria-label={paused ? 'Lecture' : 'Pause'} onClick={togglePlay} className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-white text-black lg:h-[88px] lg:w-[88px]">
               {paused ? <Play size={34} fill="currentColor" aria-hidden="true" /> : <Pause size={34} fill="currentColor" aria-hidden="true" />}
             </button>
-            <button type="button" aria-label="Avancer de 30 secondes" onClick={() => seek(video().currentTime + 30)} className={`h-14 w-14 lg:h-[72px] lg:w-[72px] ${round}`}>
+            <button type="button" aria-label="Avancer de 30 secondes" onClick={() => seek(pos() + 30)} className={`h-14 w-14 lg:h-[72px] lg:w-[72px] ${round}`}>
               <RotateCw size={28} aria-hidden="true" />
               <span className="sr-only">30 s</span>
             </button>
           </div>
         </div>
       </div>
+
+      {/* Toujours visible (hors du bandeau qui s'efface) : sinon le toucher mettrait la vidéo en pause */}
+      {noSound && (
+        <div role="status" className="absolute top-20 left-1/2 flex max-w-[90%] -translate-x-1/2 flex-wrap items-center justify-center gap-x-3 gap-y-2 rounded-2xl bg-black/80 px-4 py-2.5 text-[15px] lg:top-32 lg:text-base">
+          <span className="flex items-center gap-2">
+            <VolumeX size={20} className="shrink-0" aria-hidden="true" /> Pas de son ? La piste audio de ce fichier (AC3/DTS) n’est pas lue par le navigateur.
+          </span>
+          {canConvert && (
+            <button type="button" onClick={() => convertAt.current?.(pos())} className="flex h-12 shrink-0 items-center gap-2 rounded-full bg-accent px-5 font-bold text-white">
+              <Volume2 size={20} aria-hidden="true" /> Activer le son
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }

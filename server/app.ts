@@ -22,10 +22,13 @@ import {
 import { config, MAX_PIN_ATTEMPTS } from './config';
 import { decrypt } from './crypto';
 import { handleLogo, handleStream, logoPath, playPath, streamToken } from './proxy';
+import { handleTranscode, mediaView } from './media';
 import {
   activate,
   addSource,
+  episodeMedia,
   movieInfo,
+  movieMedia,
   preview,
   publicSource,
   refresh,
@@ -259,11 +262,19 @@ export function createApp(options: AppOptions = {}) {
   app.get('/api/movies/:id', requireViewer, async (req, res) => {
     const found = findMovie(String(req.params.id));
     if (!found) return res.status(404).json({ error: 'Film introuvable' });
-    const info = await movieInfo(found.source, found.movie);
+    const full = await movieInfo(found.source, found.movie);
+    const { media: _media, ...info } = full ?? {};
     res.json({
       ...publicMovie(found.movie),
-      ...(info ? { ...info, backdrop: logoPath(info.backdrop), poster: logoPath(info.poster) || logoPath(found.movie.poster) } : {}),
+      ...(full ? { ...info, backdrop: logoPath(full.backdrop), poster: logoPath(full.poster) || logoPath(found.movie.poster) } : {}),
     });
+  });
+
+  // Détail son / vidéo ; ?probe=0 : seulement s'il est déjà connu (le lecteur ne lance pas d'analyse en pleine lecture)
+  app.get('/api/movies/:id/media', requireViewer, async (req, res) => {
+    const found = findMovie(String(req.params.id));
+    if (!found) return res.status(404).json({ error: 'Film introuvable' });
+    res.json(mediaView(await movieMedia(found.source, found.movie, req.query.probe !== '0')));
   });
 
   app.get('/api/movies/:id/play', requireViewer, (req, res) => {
@@ -304,7 +315,18 @@ export function createApp(options: AppOptions = {}) {
     }
   });
 
+  app.get('/api/series/:id/episodes/:ep/media', requireViewer, async (req, res) => {
+    const found = findSeries(String(req.params.id));
+    if (!found) return res.status(404).json({ error: 'Série introuvable' });
+    try {
+      res.json(mediaView(await episodeMedia(found.source, found.series, str(req.params.ep, 40), req.query.probe !== '0')));
+    } catch (e) {
+      sendError(res, e);
+    }
+  });
+
   app.get('/stream/:token/:ref', handleStream);
+  app.get('/transcode/:token/:ref', handleTranscode);
   app.get('/logo/:ref', requireViewer, handleLogo);
 
   // --- Sources ---

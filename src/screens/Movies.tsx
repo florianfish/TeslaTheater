@@ -29,13 +29,13 @@ const TEXT = {
   series: { title: 'Séries', one: 'série', many: 'séries', all: 'Toutes les séries', href: '#/serie/', search: 'Rechercher une série…', option: 'Séries' },
 };
 
-export function PosterCard({ m, href }: { m: { id: string; name: string; poster: string; year?: string; rating?: string }; href: string }) {
+export function PosterCard({ m, href }: { m: { id: string; name: string; poster: string; year?: string; rating?: string; versions?: number }; href: string }) {
   return (
     <a href={`${href}${encodeURIComponent(m.id)}`} className="flex min-w-0 flex-col gap-2 text-[#F2F3F5]">
       <Poster name={m.name} poster={m.poster} />
       <span className="flex min-w-0 flex-col">
         <span className="truncate text-[16px] font-semibold">{m.name}</span>
-        <span className="truncate text-[14px] text-muted">{[m.year, m.rating && `★ ${m.rating}`].filter(Boolean).join(' · ') || ' '}</span>
+        <span className="truncate text-[14px] text-muted">{[m.year, m.rating && `★ ${m.rating}`, m.versions && `${m.versions} versions`].filter(Boolean).join(' · ') || ' '}</span>
       </span>
     </a>
   );

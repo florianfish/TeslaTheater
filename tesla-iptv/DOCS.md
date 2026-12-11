@@ -59,6 +59,8 @@ Le filtre **Garder uniquement les groupes qui commencent par** est prérempli av
 
 Cocher **Importer aussi les films (VOD)** et **Importer aussi les séries** à l'ajout de la source, ou toucher **Films** / **Séries** sur une source existante (vert : activé). Le même filtre par pays s'applique à leurs catégories.
 
+Les versions d'un même film (« Dune », « Dune 4K HDR », « FR - Dune VOSTFR »…) n'ont qu'une affiche dans le catalogue. Leur fiche liste chaque version avec sa définition, ses langues et ses sous-titres : toucher une version pour la choisir, puis **Lecture**. Les fichiers sont analysés l'un après l'autre (une connexion à la fois chez le fournisseur).
+
 Le menu **Séries** fonctionne comme les films : fiche avec saisons et épisodes, reprise au dernier épisode vu, épisode suivant lancé à la fin.
 
 Le menu **Films** affiche les affiches par catégorie, avec une recherche. La fiche d'un film (résumé, genre, durée : comptes Xtream seulement) propose **Lecture**, ou **Reprendre** à l'endroit où on s'était arrêté sur cet appareil.

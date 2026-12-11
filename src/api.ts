@@ -78,9 +78,21 @@ export interface MovieSummary {
   poster: string;
   year: string;
   rating: string;
+  /** Films : nombre de versions (4K, VOSTFR…) regroupées sous cette affiche */
+  versions?: number;
 }
 
-export interface MovieDetail extends MovieSummary {
+export interface MovieVersion {
+  id: string;
+  name: string;
+  group: string;
+  /** « 4K · VOSTFR », vide si le nom n'indique rien */
+  label: string;
+}
+
+export interface MovieDetail extends Omit<MovieSummary, 'versions'> {
+  /** Toutes les versions du film (vide s'il n'y en a qu'une) */
+  versions?: MovieVersion[];
   plot?: string;
   genre?: string;
   duration?: string;

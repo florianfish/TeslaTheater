@@ -65,6 +65,14 @@ export const trackLabel = (a: { language?: string; title?: string; channels?: nu
   return parts.filter(Boolean).join(' · ');
 };
 
+// Une analyse à la fois : beaucoup de fournisseurs limitent le nombre de connexions simultanées
+let queue: Promise<unknown> = Promise.resolve();
+const queued = <T,>(path: string): Promise<T> => {
+  const run = queue.then(() => api<T>(path));
+  queue = run.catch(() => {});
+  return run;
+};
+
 /** Lit /media (l'analyse du fichier peut prendre quelques secondes) */
 export function useMedia(path: string | null) {
   const [media, setMedia] = useState<MediaView | null>(null);
@@ -74,7 +82,7 @@ export function useMedia(path: string | null) {
     if (!path) return;
     let cancelled = false;
     setLoading(true);
-    api<MediaView>(path)
+    queued<MediaView>(path)
       .then((m) => !cancelled && setMedia(m))
       .catch(() => {})
       .finally(() => !cancelled && setLoading(false));
@@ -83,6 +91,13 @@ export function useMedia(path: string | null) {
     };
   }, [path]);
   return { media, loading };
+}
+
+/** Résumé d'une ligne (« 4K · HEVC · français, anglais · sous-titres ») pour la liste des versions */
+export function mediaSummary(m: MediaView | null): string {
+  if (!m?.known) return '';
+  const langs = [...new Set((m.audio ?? []).map((a) => langLabel(a.language)).filter(Boolean))];
+  return [m.video && videoLabel(m.video), langs.join(', '), m.subtitles?.length && 'sous-titres'].filter(Boolean).join(' · ');
 }
 
 /** Lignes « Vidéo » et « Son » d'une fiche */

@@ -216,7 +216,7 @@ describe('films', () => {
     [xtream, m3u] = (await car.call('/api/sources')).body;
     expect(xtream.movies).toBe(false);
     const r = await car.call(`/api/sources/${xtream.id}/movies`, { method: 'PUT', body: { enabled: true } });
-    expect(r.body).toMatchObject({ movies: true, movieCount: 2, channelCount: 2 });
+    expect(r.body).toMatchObject({ movies: true, movieCount: 3, channelCount: 2 });
     expect(iptv.requests.some((q) => q.includes('get_vod_streams'))).toBe(true);
     expect(iptv.requests.some((q) => q.includes('get_series'))).toBe(false);
   });
@@ -226,7 +226,9 @@ describe('films', () => {
     movies = (await car.call('/api/movies')).body;
     expect(movies.total).toBe(2);
     expect(movies.groups).toEqual([{ name: 'FR| FILMS RÉCENTS', count: 2 }]);
-    expect(movies.movies[0]).toMatchObject({ name: 'Été indien', year: '2021', rating: '7.4' });
+    // Deux versions d'« Été indien » : une seule affiche
+    expect(movies.movies[0]).toMatchObject({ name: 'Été indien', year: '2021', rating: '7.4', versions: 2 });
+    expect(movies.movies[1].versions).toBeUndefined();
     expect(movies.movies[1]).toMatchObject({ name: 'Le Grand Voyage', year: '2019', rating: '' });
     expect(movies.movies[0].poster).toMatch(/^logo\//);
     expect(JSON.stringify(movies.movies)).not.toMatch(new RegExp(`${FAKE_PASS}|127\\.0\\.0\\.1`));
@@ -246,6 +248,12 @@ describe('films', () => {
     const r = (await car.call(`/api/movies/${movies.movies[0].id}`)).body;
     expect(r).toMatchObject({ name: 'Été indien', plot: 'Un été au bord de la mer.', genre: 'Drame', duration: '01:42:00' });
     expect(r.backdrop).toMatch(/^logo\//);
+    expect(r.versions).toEqual([
+      { id: movies.movies[0].id, name: 'Été indien', group: 'FR| FILMS RÉCENTS', label: '' },
+      { id: expect.any(String), name: 'Été Indien 4K VOSTFR', group: 'FR| FILMS RÉCENTS', label: '4K · VOSTFR' },
+    ]);
+    expect((await car.call(`/api/movies/${r.versions[1].id}`)).body.versions).toEqual(r.versions);
+    expect((await car.call(`/api/movies/${movies.movies[1].id}`)).body.versions).toEqual([]);
     expect((await car.call('/api/movies/inconnu-m0')).status).toBe(404);
     expect((await stranger.call(`/api/movies/${movies.movies[0].id}`)).status).toBe(401);
   });

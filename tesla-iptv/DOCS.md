@@ -67,6 +67,7 @@ Formats : le navigateur lit les MP4 (H.264 / AAC) et la plupart des MKV en H.264
 
 - Piste audio **AC3 / DTS** (Dolby Digital, souvent en 5.1) : le navigateur ne la lit pas. L'add-on la convertit en AAC stéréo pendant la lecture (ffmpeg) : automatiquement si la fiche l'a détectée, sinon avec le bouton **Activer le son** du lecteur. L'image est recopiée sans réencodage, la charge reste faible. Un déplacement dans le film relance la conversion à la nouvelle position (une ou deux secondes).
 - **Plusieurs pistes audio** (VF, VO, audiodescription…) : le bouton **Pistes audio** du lecteur permet de changer de piste, à la même position. Il apparaît quand la fiche du film ou de la série a été ouverte avant la lecture (c'est elle qui analyse le fichier).
+- **Sous-titres** intégrés au fichier (SRT, ASS, WebVTT) : bouton **Sous-titres** du lecteur, lui aussi affiché quand la fiche a été ouverte avant. Ils passent par la conversion du serveur. Les sous-titres en image (PGS, VobSub, fréquents sur les Blu-ray) ne sont pas lisibles.
 - Image en **HEVC (H.265)** : peut ne pas s'afficher (signalé sur la fiche). La conversion de l'image demanderait trop de calcul au Khadas : choisir alors une autre version du film chez le fournisseur.
 
 ## Favoris et qualité

@@ -51,3 +51,11 @@ input { font: inherit; }
   border-radius: 50%;
   background: #fff;
 }
+
+/* Sous-titres : lisibles sur l'écran de la voiture */
+video::cue {
+  font-size: 1.35em;
+  line-height: 1.35;
+  background: rgb(0 0 0 / 0.72);
+  color: #fff;
+}

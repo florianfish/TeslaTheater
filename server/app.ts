@@ -22,7 +22,7 @@ import {
 import { config, MAX_PIN_ATTEMPTS } from './config';
 import { decrypt } from './crypto';
 import { handleLogo, handleStream, logoPath, playPath, streamToken } from './proxy';
-import { handleTranscode, mediaView } from './media';
+import { handleSubtitles, handleTranscode, handleTranscodeStart, mediaView } from './media';
 import {
   activate,
   addSource,
@@ -327,6 +327,8 @@ export function createApp(options: AppOptions = {}) {
 
   app.get('/stream/:token/:ref', handleStream);
   app.get('/transcode/:token/:ref', handleTranscode);
+  app.get('/transcode/:token/:ref/start', handleTranscodeStart);
+  app.get('/subtitles/:token/:sid', handleSubtitles);
   app.get('/logo/:ref', requireViewer, handleLogo);
 
   // --- Sources ---

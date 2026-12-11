@@ -11,9 +11,16 @@ export interface MediaInfo {
   video?: { codec: string; width?: number; height?: number };
   /** Pistes audio, dans l'ordre du fichier (index utilisé par la conversion : 0:a:N) */
   audio: { codec: string; channels?: number; language?: string; title?: string }[];
+  /**
+   * Sous-titres en texte (SRT, ASS, WebVTT…), convertibles pour le navigateur ; index = 0:s:N
+   * (les sous-titres en image, PGS / VobSub, ne sont pas listés)
+   */
+  subtitles?: { index: number; codec: string; language?: string; title?: string; forced?: boolean }[];
   /** Durée totale (secondes), si connue */
   duration?: number;
 }
+
+const TEXT_SUBTITLES = new Set(['subrip', 'srt', 'ass', 'ssa', 'webvtt', 'mov_text', 'text']);
 
 /** Codecs lus par le navigateur (Chromium de la voiture) */
 const VIDEO_OK = new Set(['h264', 'vp8', 'vp9', 'av1']);
@@ -58,7 +65,7 @@ const INPUT_ARGS = ['-user_agent', USER_AGENT, '-protocol_whitelist', 'http,http
 export function probe(url: string, timeoutMs = 20_000): Promise<MediaInfo | null> {
   if (!hasFfmpeg() || !/^https?:\/\//i.test(url)) return Promise.resolve(null);
   return new Promise((resolve) => {
-    const args = ['-v', 'error', ...INPUT_ARGS, '-show_entries', 'stream=codec_type,codec_name,width,height,channels:stream_tags=language,title:format=duration', '-of', 'json', url];
+    const args = ['-v', 'error', ...INPUT_ARGS, '-show_entries', 'stream=codec_type,codec_name,width,height,channels:stream_disposition=forced:stream_tags=language,title:format=duration', '-of', 'json', url];
     const p = spawn('ffprobe', args, { stdio: ['ignore', 'pipe', 'ignore'] });
     let out = '';
     const timer = setTimeout(() => p.kill('SIGKILL'), timeoutMs);
@@ -79,6 +86,17 @@ export function probe(url: string, timeoutMs = 20_000): Promise<MediaInfo | null
             .filter((s) => s.codec_type === 'audio')
             .slice(0, 8)
             .map((s) => ({ codec: codec(s.codec_name), channels: num(s.channels), language: lang(s.tags), title: title(s.tags) })),
+          subtitles: streams
+            .filter((s) => s.codec_type === 'subtitle')
+            .map((s, index) => ({
+              index,
+              codec: codec(s.codec_name),
+              language: lang(s.tags),
+              title: title(s.tags),
+              forced: (s.disposition as { forced?: number } | undefined)?.forced === 1,
+            }))
+            .filter((s) => TEXT_SUBTITLES.has(s.codec))
+            .slice(0, 12),
           duration: num(data.format?.duration),
         });
       } catch {
@@ -99,11 +117,57 @@ export function mediaView(m: MediaInfo | null | undefined) {
 
 // --- Conversion du son ---
 
+/**
+ * Image clé à partir de laquelle la conversion démarre pour la position t : l'image est recopiée
+ * (pas réencodée), donc elle commence forcément sur une image clé. Le lecteur s'en sert comme origine.
+ */
+export function keyframeBefore(url: string, t: number, timeoutMs = 8000): Promise<number> {
+  if (t <= 0) return Promise.resolve(0);
+  return new Promise((resolve) => {
+    const args = ['-v', 'error', ...INPUT_ARGS, '-read_intervals', `${t.toFixed(3)}%+#1`, '-select_streams', 'v:0', '-show_entries', 'packet=pts_time', '-of', 'csv=p=0', url];
+    const p = spawn('ffprobe', args, { stdio: ['ignore', 'pipe', 'ignore'] });
+    let out = '';
+    const timer = setTimeout(() => p.kill('SIGKILL'), timeoutMs);
+    p.stdout.on('data', (d) => {
+      if (out.length < 1000) out += d;
+    });
+    p.on('error', () => resolve(t));
+    p.on('close', () => {
+      clearTimeout(timer);
+      const k = parseFloat(out);
+      resolve(Number.isFinite(k) && k >= 0 && k <= t + 0.5 && k > t - 60 ? k : t);
+    });
+  });
+}
+
+/** /transcode/<jeton>/<ref>/start?t= : position exacte (image clé) où démarrera la conversion */
+export async function handleTranscodeStart(req: Request, res: Response) {
+  if (!tokenValid(String(req.params.token))) return res.status(403).json({ error: 'Lien de lecture expiré' });
+  const upstream = decrypt(String(req.params.ref));
+  if (!upstream || !/^https?:\/\//i.test(upstream)) return res.status(400).json({ error: 'Lien invalide' });
+  if (!hasFfmpeg()) return res.status(501).json({ error: 'Conversion indisponible (ffmpeg absent)' });
+  const t = Math.max(0, Math.min(Number(req.query.t) || 0, 86_400));
+  res.set('Cache-Control', 'no-store').json({ start: await keyframeBefore(upstream, t) });
+}
+
 const MAX_JOBS = 3;
 const jobs: ChildProcess[] = [];
 
+// Sous-titres sortis par la même conversion (une seule connexion chez le fournisseur), en WebVTT,
+// lus par le lecteur au fil de la lecture : /subtitles/<jeton>/<sid>?from=<caractères déjà reçus>
+const subtitles = new Map<string, { text: string; done: boolean; at: number }>();
+const MAX_SUBTITLE_CHARS = 2_000_000;
+const SID = /^[a-z0-9]{8,32}$/;
+
+export function handleSubtitles(req: Request, res: Response) {
+  if (!tokenValid(String(req.params.token))) return res.status(403).json({ error: 'Lien de lecture expiré' });
+  const s = subtitles.get(String(req.params.sid));
+  const from = Math.max(0, Math.floor(Number(req.query.from) || 0));
+  res.set('Cache-Control', 'no-store').json({ text: s ? s.text.slice(from) : '', done: s?.done ?? false });
+}
+
 /**
- * /transcode/<jeton>/<ref>?t=<secondes>&a=<piste audio> : le même lien chiffré que le relais, lu par ffmpeg à partir
+ * /transcode/<jeton>/<ref>?t=<secondes>&a=<piste audio>[&s=<sous-titres>&sid=<id>] : le même lien chiffré que le relais, lu par ffmpeg à partir
  * de t ; image recopiée, son en AAC stéréo, envoyé en MP4 fragmenté (lisible au fil de l'eau).
  * Un déplacement dans le film relance une conversion à la nouvelle position.
  */
@@ -115,24 +179,43 @@ export function handleTranscode(req: Request, res: Response) {
   const t = Math.max(0, Math.min(Number(req.query.t) || 0, 86_400));
   // Piste audio choisie (0 = la première du fichier)
   const a = Math.max(0, Math.min(Math.floor(Number(req.query.a) || 0), 15));
+  // Sous-titres (0:s:N) et identifiant choisi par le lecteur pour les relire
+  const sid = String(req.query.sid ?? '');
+  const sub = req.query.s !== undefined && SID.test(sid) ? Math.max(0, Math.min(Math.floor(Number(req.query.s) || 0), 31)) : null;
 
   // Peu de conversions en même temps : la plus ancienne cède sa place
   while (jobs.length >= MAX_JOBS) jobs.shift()?.kill('SIGKILL');
   const args = [
     '-nostdin', '-hide_banner', '-loglevel', 'error',
     ...INPUT_ARGS,
-    ...(t > 0 ? ['-ss', t.toFixed(1)] : []),
+    // Horodatages du film conservés : sous-titres en temps absolu ; le MP4, lui, commence à 0 (= t, une image clé)
+    '-copyts', '-start_at_zero',
+    // t vient de /start (une image clé) : demandée pile, ffmpeg repartirait de l'image clé d'avant
+    ...(t > 0 ? ['-ss', (t + 0.01).toFixed(3)] : []),
     '-i', upstream,
     '-map', '0:v:0', '-map', `0:a:${a}?`,
     '-c:v', 'copy', '-c:a', 'aac', '-ac', '2', '-b:a', '192k',
-    '-avoid_negative_ts', 'make_zero',
     '-f', 'mp4', '-movflags', 'frag_keyframe+empty_moov+default_base_moof',
     'pipe:1',
+    ...(sub !== null ? ['-map', `0:s:${sub}?`, '-c:s', 'webvtt', '-f', 'webvtt', '-flush_packets', '1', 'pipe:3'] : []),
   ];
-  const p = spawn('ffmpeg', args, { stdio: ['ignore', 'pipe', 'pipe'] });
+  const p = spawn('ffmpeg', args, { stdio: ['ignore', 'pipe', 'pipe', sub !== null ? 'pipe' : 'ignore'] });
   jobs.push(p);
+  if (sub !== null) {
+    while (subtitles.size >= 20) subtitles.delete(subtitles.keys().next().value!);
+    const entry = { text: '', done: false, at: Date.now() };
+    subtitles.set(sid, entry);
+    const out = p.stdio[3] as NodeJS.ReadableStream;
+    out.on('data', (d) => {
+      if (entry.text.length < MAX_SUBTITLE_CHARS) entry.text += String(d);
+    });
+    out.on('error', () => {});
+    p.on('close', () => {
+      entry.done = true;
+    });
+  }
   let err = '';
-  p.stderr.on('data', (d) => {
+  p.stderr!.on('data', (d) => {
     if (err.length < 2000) err += d;
   });
   const done = () => {
@@ -158,6 +241,6 @@ export function handleTranscode(req: Request, res: Response) {
     else res.end();
   });
   res.on('close', () => p.kill('SIGKILL'));
-  p.stdout.once('data', () => res.status(200).set({ 'Content-Type': 'video/mp4', 'Cache-Control': 'no-store' }));
-  p.stdout.pipe(res, { end: false });
+  p.stdout!.once('data', () => res.status(200).set({ 'Content-Type': 'video/mp4', 'Cache-Control': 'no-store' }));
+  p.stdout!.pipe(res, { end: false });
 }

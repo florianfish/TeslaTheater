@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Film, TriangleAlert, Volume2 } from 'lucide-react';
+import { Captions, Film, TriangleAlert, Volume2 } from 'lucide-react';
 import { api } from './api';
 
 /** Détail son / vidéo d'un film ou d'un épisode (/media) */
@@ -7,6 +7,8 @@ export interface MediaView {
   known: boolean;
   video?: { codec: string; width?: number; height?: number };
   audio?: { codec: string; channels?: number; language?: string; title?: string }[];
+  /** Sous-titres en texte (index : 0:s:N côté serveur) */
+  subtitles?: { index: number; codec: string; language?: string; title?: string; forced?: boolean }[];
   duration?: number;
   videoOk?: boolean;
   audioOk?: boolean;
@@ -122,6 +124,16 @@ export function MediaFacts({ media, loading, title }: { media: MediaView | null;
               </span>
             )
           )}
+        </p>
+      )}
+      {media.subtitles && media.subtitles.length > 0 && (
+        <p className="m-0 flex flex-wrap items-center gap-x-3 gap-y-1.5">
+          <Captions size={20} className="shrink-0 text-muted" aria-hidden="true" />
+          <span>
+            <span className="sr-only">Sous-titres : </span>
+            {media.subtitles.map((t, i) => [langLabel(t.language) || `piste ${i + 1}`, t.title && `« ${t.title} »`, t.forced && 'forcés'].filter(Boolean).join(' ')).join(' / ')}
+          </span>
+          {media.canConvert && <span className={note}>Sous-titres disponibles dans le lecteur</span>}
         </p>
       )}
     </div>

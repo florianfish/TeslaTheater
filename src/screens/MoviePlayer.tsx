@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Hls from 'hls.js';
-import { Check, ChevronLeft, Languages, Maximize, Pause, Play, RotateCcw, RotateCw, Volume2, VolumeX } from 'lucide-react';
+import { Captions, Check, ChevronLeft, Languages, Maximize, Pause, Play, RotateCcw, RotateCw, Volume2, VolumeX } from 'lucide-react';
 import { api, fmtTime, type MovieDetail } from '../api';
 import { saveResume } from '../resume';
 import { fmtMbps, useBitrate } from '../bitrate';
 import { DIRECT_TIMEOUT_MS, directCandidate, markDirectFailed, viaLabel, type Via } from '../direct';
 import { trackLabel, type MediaView } from '../media';
+import { parseVttChunk } from '../vtt';
 
 interface PlayInfo {
   url: string;
@@ -85,13 +86,17 @@ export function VodPlayer({
   const convertRef = useRef(false);
   const offsetRef = useRef(0);
   const totalRef = useRef(0);
-  const convertAt = useRef<((at: number, audio?: number) => void) | null>(null);
+  const convertAt = useRef<((at: number, audio?: number, sub?: number | null) => void) | null>(null);
   const playOriginal = useRef<((at: number) => void) | null>(null);
   // Pistes du fichier (détail connu), piste audio en cours, menu ouvert
   const [media, setMedia] = useState<MediaView | null>(null);
   const [audio, setAudio] = useState(0);
   const audioRef = useRef(0);
-  const [menu, setMenu] = useState<'audio' | null>(null);
+  const [menu, setMenu] = useState<'audio' | 'subs' | null>(null);
+  // Sous-titres : sortis par la conversion, relus par morceaux et ajoutés à une piste de texte
+  const [sub, setSub] = useState<number | null>(null);
+  const subRef = useRef<number | null>(null);
+  const textTrack = useRef<TextTrack | null>(null);
   const seekTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const pendingSeek = useRef(false);
   /** Position dans le film (le flux converti commence à offset) */
@@ -121,6 +126,8 @@ export function VodPlayer({
     offsetRef.current = 0;
     totalRef.current = 0;
     audioRef.current = 0;
+    subRef.current = null;
+    setSub(null);
     setConverting(false);
     setNoSound(false);
     setAudio(0);
@@ -180,23 +187,66 @@ export function VodPlayer({
           }
           if (!switched) video.play().catch(() => setPaused(true));
         };
+        let convertGen = 0;
         // Flux converti par le serveur (son AAC de la piste choisie), à partir de at
         convertAt.current = convertible
-          ? (at: number, track = audioRef.current) => {
+          ? async (at: number, track = audioRef.current, s = subRef.current) => {
+              const gen = ++convertGen;
               convertRef.current = true;
               audioRef.current = track;
-              offsetRef.current = Math.max(0, Math.floor(at));
-              pendingSeek.current = false;
+              subRef.current = s;
+              pendingSeek.current = true;
               setConverting(true);
               setNoSound(false);
               setError('');
-              begin(`${url.replace(/^stream\//, 'transcode/')}?t=${offsetRef.current}&a=${track}`, false, 0);
+              // L'image est recopiée : la conversion démarre sur l'image clé qui précède (origine du flux)
+              const base = url.replace(/^stream\//, 'transcode/');
+              const want = Math.max(0, at);
+              const startAt = want > 0 ? await api<{ start: number }>(`${base}/start?t=${want.toFixed(2)}`).then((r) => r.start).catch(() => want) : 0;
+              if (gen !== convertGen || cancelled) return;
+              offsetRef.current = startAt;
+              pendingSeek.current = false;
+              const sid = s === null ? '' : crypto.getRandomValues(new Uint32Array(3)).reduce((acc, n) => acc + n.toString(36), '');
+              showSubtitles(s === null ? null : sid, startAt);
+              begin(`${base}?t=${startAt.toFixed(3)}&a=${track}${s === null ? '' : `&s=${s}&sid=${sid}`}`, false, 0);
             }
           : null;
+        // Sous-titres de la conversion en cours (sid), lus toutes les 1,5 s
+        const token = url.split('/')[1];
+        let subsGen = 0;
+        const showSubtitles = (sid: string | null, origin = 0) => {
+          const gen = ++subsGen;
+          const tt = (textTrack.current ??= video.addTextTrack('subtitles', 'Sous-titres', 'fr'));
+          for (const c of [...(tt.cues ?? [])]) tt.removeCue(c);
+          tt.mode = sid ? 'showing' : 'disabled';
+          if (!sid) return;
+          let received = 0;
+          let rest = '';
+          const poll = async () => {
+            if (gen !== subsGen || cancelled) return;
+            try {
+              const r = await api<{ text: string; done: boolean }>(`subtitles/${token}/${sid}?from=${received}`);
+              if (gen !== subsGen || cancelled) return;
+              received += r.text.length;
+              const parsed = parseVttChunk(rest + r.text);
+              rest = parsed.rest;
+              // Sous-titres en temps du film ; le flux converti commence à origin
+              for (const c of parsed.cues) if (c.end > origin) tt.addCue(new VTTCue(Math.max(0, c.start - origin), c.end - origin, c.text));
+              if (r.done && !r.text) return;
+            } catch {
+              /* nouvel essai au prochain tour */
+            }
+            setTimeout(poll, 1500);
+          };
+          poll();
+        };
         // Retour au fichier tel quel (première piste lisible par le navigateur)
         playOriginal.current = (at: number) => {
+          convertGen++;
           convertRef.current = false;
           audioRef.current = 0;
+          subRef.current = null;
+          showSubtitles(null);
           offsetRef.current = 0;
           setConverting(false);
           begin(url, false, at);
@@ -235,12 +285,21 @@ export function VodPlayer({
 
   const video = () => videoRef.current!;
   const tracks = canConvert && media?.audio && media.audio.length > 1 ? media.audio : null;
+  const subtitles = canConvert && media?.subtitles?.length ? media.subtitles : null;
+  const chooseSub = (i: number | null) => {
+    setMenu(null);
+    setSub(i);
+    if (i === subRef.current) return;
+    // Sans sous-titres et avec la première piste lisible : retour au fichier tel quel
+    if (i === null && audioRef.current === 0 && media?.audioOk) playOriginal.current?.(pos());
+    else convertAt.current?.(pos(), audioRef.current, i);
+  };
   const chooseAudio = (i: number) => {
     setMenu(null);
     setAudio(i);
     if (i === audioRef.current && (convertRef.current || i === 0)) return;
     // Première piste lisible telle quelle : pas de conversion
-    if (i === 0 && media?.audioOk) playOriginal.current?.(pos());
+    if (i === 0 && media?.audioOk && subRef.current === null) playOriginal.current?.(pos());
     else convertAt.current?.(pos(), i);
   };
   const seek = (to: number) => {
@@ -341,6 +400,11 @@ export function VodPlayer({
               </span>
             )}
           </span>
+          {subtitles && (
+            <button type="button" aria-label="Sous-titres" aria-expanded={menu === 'subs'} onClick={() => setMenu(menu === 'subs' ? null : 'subs')} className={`h-12 w-12 lg:h-16 lg:w-16 ${round} ${sub !== null ? 'ring-2 ring-white/70' : ''}`}>
+              <Captions size={26} aria-hidden="true" />
+            </button>
+          )}
           {tracks && (
             <button type="button" aria-label="Pistes audio" aria-expanded={menu === 'audio'} onClick={() => setMenu(menu === 'audio' ? null : 'audio')} className={`h-12 w-12 lg:h-16 lg:w-16 ${round}`}>
               <Languages size={26} aria-hidden="true" />
@@ -386,19 +450,30 @@ export function VodPlayer({
       {menu && (
         <>
           <button type="button" aria-label="Fermer le menu" className="absolute inset-0 cursor-default" onClick={() => setMenu(null)} />
-          <div role="menu" aria-label="Pistes audio" className="absolute top-[76px] right-3 flex max-h-[70%] w-[min(360px,90%)] flex-col gap-1 overflow-y-auto rounded-2xl bg-black/90 p-2 lg:top-[116px] lg:right-7">
-            <span className="px-3 py-2 text-[14px] font-semibold tracking-wide text-muted uppercase">Piste audio</span>
-            {tracks?.map((a, i) => (
+          <div role="menu" aria-label={menu === 'audio' ? 'Pistes audio' : 'Sous-titres'} className="absolute top-[76px] right-3 flex max-h-[70%] w-[min(360px,90%)] flex-col gap-1 overflow-y-auto rounded-2xl bg-black/90 p-2 lg:top-[116px] lg:right-7">
+            <span className="px-3 py-2 text-[14px] font-semibold tracking-wide text-muted uppercase">{menu === 'audio' ? 'Piste audio' : 'Sous-titres'}</span>
+            {(menu === 'audio'
+              ? (tracks ?? []).map((a, i) => ({ key: i, label: trackLabel(a, i), on: audio === i, pick: () => chooseAudio(i) }))
+              : [
+                  { key: -1, label: 'Désactivés', on: sub === null, pick: () => chooseSub(null) },
+                  ...(subtitles ?? []).map((s, i) => ({
+                    key: s.index,
+                    label: [trackLabel(s, i), s.forced && 'forcés'].filter(Boolean).join(' · '),
+                    on: sub === s.index,
+                    pick: () => chooseSub(s.index),
+                  })),
+                ]
+            ).map((item) => (
               <button
-                key={i}
+                key={item.key}
                 type="button"
                 role="menuitemradio"
-                aria-checked={audio === i}
-                onClick={() => chooseAudio(i)}
-                className={`flex min-h-14 items-center gap-3 rounded-xl px-3 text-left text-[17px] ${audio === i ? 'bg-white/15 font-semibold' : 'active:bg-white/10'}`}
+                aria-checked={item.on}
+                onClick={item.pick}
+                className={`flex min-h-14 items-center gap-3 rounded-xl px-3 text-left text-[17px] ${item.on ? 'bg-white/15 font-semibold' : 'active:bg-white/10'}`}
               >
-                <Check size={20} className={`shrink-0 ${audio === i ? '' : 'invisible'}`} aria-hidden="true" />
-                {trackLabel(a, i)}
+                <Check size={20} className={`shrink-0 ${item.on ? '' : 'invisible'}`} aria-hidden="true" />
+                {item.label}
               </button>
             ))}
           </div>

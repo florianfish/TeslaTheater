@@ -353,11 +353,13 @@ describe('détail son / vidéo et conversion du son', () => {
 
   it.skipIf(!ffmpeg)('M3U : pistes lues par ffprobe, son AC3 converti en AAC (MP4)', async () => {
     const mkv = path.join(dataDir, 'clip.mkv');
+    const srt = path.join(dataDir, 'fr.srt');
+    fs.writeFileSync(srt, '1\n00:00:03,000 --> 00:00:04,500\nBonjour à tous\n\n2\n00:00:05,000 --> 00:00:05,800\n<i>Fin</i>\n');
     const made = spawnSync('ffmpeg', [
       '-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=320x240:rate=25', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000',
-      '-f', 'lavfi', '-i', 'sine=frequency=880:sample_rate=48000', '-map', '0', '-map', '1', '-map', '2',
+      '-f', 'lavfi', '-i', 'sine=frequency=880:sample_rate=48000', '-i', srt, '-map', '0', '-map', '1', '-map', '2', '-map', '3',
       '-t', '6', '-c:v', 'libx264', '-g', '25', '-pix_fmt', 'yuv420p', '-c:a:0', 'ac3', '-ac:a:0', '6', '-c:a:1', 'aac',
-      '-metadata:s:a:0', 'language=fre', '-metadata:s:a:1', 'language=eng', '-metadata:s:a:1', 'title=VO', '-y', mkv,
+      '-metadata:s:a:0', 'language=fre', '-metadata:s:a:1', 'language=eng', '-metadata:s:a:1', 'title=VO', '-c:s', 'srt', '-metadata:s:s:0', 'language=fre', '-y', mkv,
     ]);
     expect(made.status).toBe(0);
     iptv.setMovie(fs.readFileSync(mkv));
@@ -368,6 +370,7 @@ describe('détail son / vidéo et conversion du son', () => {
     expect((await car.call(`/api/movies/${movie.id}/media?probe=0`)).body).toEqual({ known: false, convert: false, canConvert: true });
     const m = (await car.call(`/api/movies/${movie.id}/media`)).body;
     expect(m).toMatchObject({ known: true, video: { codec: 'h264', width: 320, height: 240 }, audio: [{ codec: 'ac3', channels: 6, language: 'fre' }, { codec: 'aac', language: 'eng', title: 'VO' }], videoOk: true, audioOk: false, convert: true });
+    expect(m.subtitles).toEqual([{ index: 0, codec: 'subrip', language: 'fre', forced: false }]);
     expect(m.duration).toBeCloseTo(6, 0);
     expect((await car.call(`/api/movies/${movie.id}/media?probe=0`)).body.known).toBe(true);
     expect(JSON.stringify(m)).not.toMatch(/127\.0\.0\.1|\/movie\//);
@@ -390,6 +393,22 @@ describe('détail son / vidéo et conversion du son', () => {
     const vo = await fetch(`${base}/${play.url.replace(/^stream\//, 'transcode/')}?t=0&a=1`);
     fs.writeFileSync(mp4, Buffer.from(await vo.arrayBuffer()));
     expect(streamsOf(mp4)[1]).toMatchObject({ codec_name: 'aac', tags: expect.objectContaining({ language: 'eng' }) });
+
+    // Départ sur l'image clé précédente (une par seconde dans ce fichier) : origine exacte pour le lecteur
+    const [, tok] = play.url.split('/');
+    expect((await car.call(`/${play.url.replace(/^stream\//, 'transcode/')}/start?t=2.6`)).body.start).toBeCloseTo(2, 1);
+    expect((await car.call(`/${play.url.replace(/^stream\//, 'transcode/')}/start?t=0`)).body).toEqual({ start: 0 });
+    expect((await car.call(`/transcode/faux.jeton/${play.url.split('/')[2]}/start?t=3`)).status).toBe(403);
+
+    // Sous-titres sortis par la même conversion, en temps du film, relus par morceaux
+    const sid = randomBytes(8).toString('hex');
+    await (await fetch(`${base}/${play.url.replace(/^stream\//, 'transcode/')}?t=2&a=0&s=0&sid=${sid}`)).arrayBuffer();
+    const subs = (await car.call(`/subtitles/${tok}/${sid}`)).body;
+    expect(subs.text).toMatch(/^WEBVTT/);
+    expect(subs.text).toMatch(/00:03\.0\d\d --> 00:04\.5\d\d\nBonjour à tous/);
+    expect(subs.text).toContain('<i>Fin</i>');
+    expect((await car.call(`/subtitles/${tok}/${sid}?from=${subs.text.length}`)).body).toEqual({ text: '', done: true });
+    expect((await car.call(`/subtitles/faux.jeton/${sid}`)).status).toBe(403);
 
     // Même protection que le relais : jeton signé, lien chiffré
     const [, token, ref] = play.url.split('/');

@@ -96,6 +96,7 @@ tesla-iptv/               Add-on Home Assistant (config.yaml, DOCS, CHANGELOG, t
 | `GET/POST/PUT/DELETE` | `/api/sources…` | appareil déverrouillé ou administrateur |
 | `GET/DELETE` | `/api/devices…` | appareil déverrouillé ou administrateur |
 | `POST` | `/api/devices/revoke-all` | administrateur |
+| `GET` | `/api/search?q=` | appareil déverrouillé ou administrateur |
 | `GET` | `/api/movies…`, `/api/series…` (dont `…/media`) | appareil déverrouillé ou administrateur |
 | `GET` | `/stream/:jeton/:ref` | jeton de lecture signé (appareil non révoqué) |
 | `GET` | `/transcode/:jeton/:ref?t=&a=&s=&sid=`, `…/start?t=` | jeton de lecture signé (conversion du son, sous-titres, par ffmpeg) |

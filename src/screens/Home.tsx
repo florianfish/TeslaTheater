@@ -10,8 +10,10 @@ import { groupLabel, useChannels } from '../useChannels';
 const ALL = 'Toutes';
 
 function Nav({ current, version }: { current: string; version?: string }) {
-  const items = [
+  // short : libellé de la barre du bas sur téléphone (7 entrées sur ~390 px)
+  const items: { label: string; short?: string; href: string; icon: typeof Star }[] = [
     { label: 'Favoris', href: '#/', icon: Star },
+    { label: 'Recherche', short: 'Chercher', href: '#/recherche', icon: Search },
     { label: 'Live TV', href: '#/tv', icon: Tv },
     { label: 'Films', href: '#/films', icon: Clapperboard },
     { label: 'Séries', href: '#/series', icon: Popcorn },
@@ -26,7 +28,7 @@ function Nav({ current, version }: { current: string; version?: string }) {
       <div className="mb-4 hidden h-14 w-14 items-center justify-center rounded-2xl bg-accent sm:flex" aria-hidden="true">
         <Tv size={28} />
       </div>
-      {items.map(({ label, href, icon: Icon }) => (
+      {items.map(({ label, short, href, icon: Icon }) => (
         <a
           key={label}
           href={href}
@@ -36,7 +38,14 @@ function Nav({ current, version }: { current: string; version?: string }) {
           }`}
         >
           <Icon size={28} aria-hidden="true" />
-          {label}
+          {short ? (
+            <>
+              <span className="sm:hidden">{short}</span>
+              <span className="hidden sm:inline">{label}</span>
+            </>
+          ) : (
+            label
+          )}
         </a>
       ))}
       {/* Version en bas de la barre latérale (écran large seulement : sur téléphone, dans Réglages) */}

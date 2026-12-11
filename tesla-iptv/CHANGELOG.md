@@ -7,6 +7,7 @@
 - Chaînes en direct : mode **Audio seul** (bouton dans le lecteur). Le serveur ne garde que le son (AAC, environ 0,13 Mbit/s au lieu de 3 à 8) et aucune image n'est affichée : écoute d'une chaîne d'info comme une radio, y compris en roulant. Le mode reste actif en zappant ; chaîne précédente / suivante aussi depuis les commandes multimédia.
 - Chaînes : **secours automatique**. Si une chaîne ne répond pas (introuvable, ou aucune image pendant 12 s), le lecteur passe sur une autre version de la même chaîne (même qualité dans une autre catégorie, sinon 4K, sinon RAW), avec un message. Chaque version n'est essayée qu'une fois.
 - Films : les **versions d'un même film** (4K, HDR, VOSTFR, MULTI…) sont regroupées sous une seule affiche (« 3 versions »). La fiche les liste avec leur format (définition, langues, sous-titres) pour choisir la bonne.
+- **Recherche globale** (nouveau menu « Recherche ») : une seule barre pour les chaînes, les films et les séries de la source active, sans tenir compte des accents ; les titres qui commencent par la recherche d'abord.
 - Conversion du son : la position affichée, la reprise et les sauts sont maintenant exacts (la conversion démarre sur une image clé, qui pouvait être quelques secondes avant la position demandée).
 
 ## 1.4.0

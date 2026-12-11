@@ -278,6 +278,37 @@ export function createApp(options: AppOptions = {}) {
     res.json({ ...playInfo(req, url, 'auto'), audioOnly: hasFfmpeg() });
   });
 
+  // --- Recherche globale : chaînes, films (une affiche par film) et séries de la source active ---
+  app.get('/api/search', requireViewer, (req, res) => {
+    const q = fold(str(req.query.q, 100).trim());
+    const source = load().sources.find((s) => s.active);
+    if (!source || q.length < 2) return res.json({ channels: [], movies: [], series: [] });
+    const LIMIT = 40;
+    const match = (m: { name: string }) => !isSeparator(m.name) && fold(m.name).includes(q);
+    // Les titres qui commencent par la recherche d'abord
+    const rank = <T extends { name: string }>(items: T[]) =>
+      items.map((m, i) => ({ m, i, starts: fold(m.name).startsWith(q) ? 0 : 1 })).sort((a, b) => a.starts - b.starts || a.i - b.i).map((x) => x.m);
+    const catalog = getMovies(source.id);
+    const index = versionIndex(catalog);
+    const seen = new Set<string>();
+    const movies = rank(catalog.filter(match)).filter((m) => {
+      const k = index.keyOf.get(m.id) ?? m.id;
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
+    res.json({
+      channels: rank(getChannels(source.id).filter(match))
+        .slice(0, LIMIT)
+        .map((c) => ({ id: c.id, name: c.name, group: c.group, logo: logoPath(c.logo) })),
+      movies: movies.slice(0, LIMIT).map((m) => {
+        const versions = index.groups.get(index.keyOf.get(m.id) ?? '')?.length ?? 1;
+        return versions > 1 ? { ...publicMovie(m), versions } : publicMovie(m);
+      }),
+      series: rank(getSeries(source.id).filter(match)).slice(0, LIMIT).map(publicSeries),
+    });
+  });
+
   // --- Films ---
   app.get('/api/movies', requireViewer, (req, res) => catalogPage(req, res, getMovies, publicMovie, 'movies'));
 

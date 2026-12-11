@@ -456,6 +456,29 @@ describe('audio seul (chaînes en direct)', () => {
   });
 });
 
+describe('recherche globale', () => {
+  it('chaînes, films et séries de la source active, sans accents', async () => {
+    const [xtream, m3u] = (await car.call('/api/sources')).body;
+    await car.call(`/api/sources/${xtream.id}/movies`, { method: 'PUT', body: { enabled: true } });
+    await car.call(`/api/sources/${xtream.id}/activate`, { body: {} });
+    try {
+      const r = (await car.call('/api/search?q=ete')).body;
+      // « Été indien » et sa version 4K : une seule affiche
+      expect(r.movies).toEqual([expect.objectContaining({ name: 'Été indien', versions: 2 })]);
+      expect(r.channels).toEqual([]);
+      expect((await car.call('/api/search?q=voisins')).body.series).toEqual([expect.objectContaining({ name: 'Les Voisins' })]);
+      const tv = (await car.call('/api/search?q=CHAINE')).body.channels;
+      expect(tv).toEqual([expect.objectContaining({ name: 'Chaîne 1' })]);
+      expect(JSON.stringify(tv)).not.toMatch(/127\.0\.0\.1|FAKE/);
+      expect((await car.call('/api/search?q=e')).body).toEqual({ channels: [], movies: [], series: [] });
+      expect((await stranger.call('/api/search?q=ete')).status).toBe(401);
+    } finally {
+      await car.call(`/api/sources/${xtream.id}/movies`, { method: 'PUT', body: { enabled: false } });
+      await car.call(`/api/sources/${m3u.id}/activate`, { body: {} });
+    }
+  });
+});
+
 describe('lecture directe (option direct_play)', () => {
   const plays = async () => {
     const channel = (await car.call('/api/channels')).body.channels[0];

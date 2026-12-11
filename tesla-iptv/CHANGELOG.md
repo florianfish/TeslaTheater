@@ -1,6 +1,6 @@
 # Changelog
 
-## À venir
+## 1.2.0
 
 - L'application s'ouvre sur **Favoris** : chaînes, films et séries favoris, et « Reprendre ». Les films et séries se mettent en favori depuis leur fiche.
 - **Séries** (M3U et Xtream) : option par source, catalogue, fiche avec saisons et épisodes, reprise au dernier épisode vu, épisode suivant enchaîné.

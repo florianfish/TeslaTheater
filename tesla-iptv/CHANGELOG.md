@@ -1,6 +1,6 @@
 # Changelog
 
-## À venir
+## 1.1.0
 
 - **Films (VOD)** : option « Importer aussi les films » sur chaque source (M3U ou Xtream), même filtre par pays que les chaînes.
 - Nouveau menu **Films** : affiches par catégorie, recherche, fiche du film (résumé, genre, durée pour Xtream).

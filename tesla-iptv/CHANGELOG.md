@@ -1,6 +1,6 @@
 # Changelog
 
-## À venir
+## 1.3.0
 
 - Lecteur : débit de la lecture en cours (Mbit/s) affiché à côté de « Directe » / « Via le serveur », pour les chaînes, films et épisodes.
 

@@ -13,8 +13,9 @@ Guide pour les agents IA et les développeurs qui interviennent sur ce dépôt.
 
 ## Règles de sécurité (ne pas régresser)
 
-- **Aucune URL ni aucun identifiant du fournisseur ne doit sortir vers le navigateur.** Sources et chaînes sont chiffrées dans `/data` ; le client ne reçoit que des `stream/<jeton>/<ref chiffrée>`. Des tests le vérifient (`tests/api.test.ts`).
+- **Aucune URL ni aucun identifiant du fournisseur ne doit sortir vers le navigateur, sauf si l'option `direct_play` est activée** (champ `direct` des réponses `/play`, via `playInfo`). Sources et chaînes sont chiffrées dans `/data` ; le client ne reçoit que des `stream/<jeton>/<ref chiffrée>`. Des tests le vérifient (`tests/api.test.ts`).
 - Le relais n'accepte que des URL chiffrées par l'instance : **pas de proxy ouvert**.
+- **L'IP client ne vient d'un en-tête que selon `trusted_proxy`** (`clientIp`) : `zoraxy` = dernière adresse de `X-Forwarded-For` (ou `X-Real-IP`), `cloudflare` = `CF-Connecting-IP`, `none` = adresse de la connexion. Ne jamais croire `CF-Connecting-IP` hors du mode `cloudflare`. Schéma et hôte publics : `forwardedProto` / `forwardedHost`.
 - Les requêtes venant de `172.30.32.2` (proxy Ingress du Supervisor) sont administrateur. Aucun autre en-tête ni aucune autre IP ne doit donner ce rôle.
 - Cookies `HttpOnly`, `SameSite=Lax`, `Secure` derrière HTTPS. Les jetons sont stockés hachés (SHA-256).
 - `robots.txt` interdit tout ; en-tête `X-Robots-Tag: noindex`.

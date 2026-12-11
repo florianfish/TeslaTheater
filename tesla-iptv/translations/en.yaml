@@ -1,5 +1,5 @@
 network:
-  3000/tcp: Web UI port for direct access (leave empty if the tunnel reaches the add-on by its hostname)
+  3000/tcp: Web UI port, reached by Zoraxy (or the HTTPS proxy) in front of the add-on
 configuration:
   admin_password:
     name: Admin password
@@ -19,3 +19,9 @@ configuration:
   refresh_hours:
     name: Source refresh (hours)
     description: Automatic re-read of the playlists from the provider. 0 to disable.
+  direct_play:
+    name: Direct play
+    description: The browser first plays the stream straight from the provider (more throughput, the server no longer relays the video) and falls back to the server if that fails. The provider URL, with your credentials, is then visible in the browser. Personal use only.
+  trusted_proxy:
+    name: Trusted proxy
+    description: HTTPS proxy in front of the add-on whose client IP headers are trusted (rate limits for the password, PIN and pairing). zoraxy (last X-Forwarded-For address), cloudflare (CF-Connecting-IP, when the orange cloud is on), none (connection address only).

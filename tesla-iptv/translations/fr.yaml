@@ -1,5 +1,5 @@
 network:
-  3000/tcp: Port de l'interface pour un accès direct (laisser vide si le tunnel joint l'add-on par son nom d'hôte)
+  3000/tcp: Port de l'interface, joint par Zoraxy (ou le proxy HTTPS) devant l'add-on
 configuration:
   admin_password:
     name: Mot de passe administrateur
@@ -19,3 +19,9 @@ configuration:
   refresh_hours:
     name: Actualisation des sources (heures)
     description: Relecture automatique des playlists chez le fournisseur. 0 pour désactiver.
+  direct_play:
+    name: Lecture directe
+    description: Le navigateur lit d'abord le flux directement chez le fournisseur (plus de débit, le serveur ne relaie plus la vidéo), et repasse par le serveur si ça échoue. L'adresse du fournisseur, avec tes identifiants, est alors visible dans le navigateur. À réserver à un usage personnel.
+  trusted_proxy:
+    name: Proxy de confiance
+    description: Proxy HTTPS placé devant l'add-on, dont on croit les en-têtes d'adresse IP du client (limites d'essais du mot de passe, du PIN et du jumelage). zoraxy (dernière adresse de X-Forwarded-For), cloudflare (CF-Connecting-IP, si le nuage orange est activé), none (adresse de la connexion seulement).

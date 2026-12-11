@@ -16,7 +16,7 @@ Interface web pour regarder **tes propres chaînes TV et films IPTV** (playlist 
   - jumelage de chaque appareil par **QR code** validé depuis le téléphone (mot de passe administrateur), ou depuis la barre latérale de Home Assistant ;
   - **code PIN** à l'ouverture et après inactivité, 5 erreurs révoquent l'appareil ;
   - liste des **appareils autorisés**, révocation immédiate.
-- **Relais des flux** : la voiture ne parle qu'à l'add-on, en HTTPS. Adresses et identifiants du fournisseur sont chiffrés (AES-256-GCM) dans `/data` et ne sont jamais envoyés au navigateur. Liens de lecture opaques, signés, à durée limitée, et pas de relais ouvert.
+- **Relais des flux** : la voiture ne parle qu'à l'add-on, en HTTPS. Adresses et identifiants du fournisseur sont chiffrés (AES-256-GCM) dans `/data` et ne sont jamais envoyés au navigateur (sauf option **Lecture directe**, désactivée par défaut). Liens de lecture opaques, signés, à durée limitée, et pas de relais ouvert.
 
 ## 🏠 Add-on Home Assistant
 
@@ -24,7 +24,7 @@ Le dépôt est aussi un dépôt d'add-ons Home Assistant (`repository.yaml` + do
 
 1. **Paramètres → Modules complémentaires → Boutique → ⋮ → Dépôts** : ajouter `https://github.com/florianfish/TeslaTheater`.
 2. Installer **Tesla IPTV**, renseigner le mot de passe administrateur et le code PIN, démarrer.
-3. Rendre l'add-on joignable en HTTPS pour la voiture (tunnel Cloudflare sur un sous-domaine dédié), et renseigner cette adresse dans l'option **Adresse publique**.
+3. Rendre l'add-on joignable en HTTPS pour la voiture (Zoraxy avec un certificat Let's Encrypt sur un sous-domaine dédié, voir la documentation de l'add-on), et renseigner cette adresse dans l'option **Adresse publique**.
 
 Voir [tesla-iptv/DOCS.md](tesla-iptv/DOCS.md) pour la configuration détaillée.
 

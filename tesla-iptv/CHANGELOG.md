@@ -6,6 +6,9 @@
 - **Séries** (M3U et Xtream) : option par source, catalogue, fiche avec saisons et épisodes, reprise au dernier épisode vu, épisode suivant enchaîné.
 - Live TV : filtre de **qualité** (HD par défaut ; 4K et RAW à activer), gardé sur chaque appareil. Le zapping suit le même filtre.
 - Téléphone : barre du bas à 6 entrées sans texte coupé.
+- Option **Lecture directe** (désactivée par défaut) : le navigateur lit d'abord le flux chez le fournisseur, et repasse sans message par le serveur en cas d'échec (contenu mixte, CORS, réseau, rien après 8 s). Badge « Directe » / « Via le serveur » dans le lecteur, état affiché dans Réglages.
+- Option **Proxy de confiance** (`zoraxy` par défaut, `cloudflare`, `none`) : l'adresse IP du client pour les limites d'essais ne vient plus de `CF-Connecting-IP` sans Cloudflare devant (en-tête qui pouvait être forgé).
+- Documentation : accès par Zoraxy (Let's Encrypt), Cloudflare en DNS seul.
 
 ## 1.1.0
 

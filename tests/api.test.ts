@@ -417,6 +417,37 @@ describe('détail son / vidéo et conversion du son', () => {
   });
 });
 
+describe('audio seul (chaînes en direct)', () => {
+  const ffmpeg = spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' }).status === 0;
+
+  it.skipIf(!ffmpeg)('ne garde que le son du flux HLS, en AAC', async () => {
+    const dir = fs.mkdtempSync(path.join(dataDir, 'hls-'));
+    const made = spawnSync('ffmpeg', [
+      '-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=320x240:rate=25', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000',
+      '-t', '6', '-c:v', 'libx264', '-g', '50', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-ac', '2',
+      '-f', 'hls', '-hls_time', '2', '-hls_playlist_type', 'vod', '-hls_segment_filename', path.join(dir, 'seg-%d.ts'), path.join(dir, 'index.m3u8'),
+    ]);
+    expect(made.status).toBe(0);
+    iptv.setHls(dir);
+    try {
+      const channel = (await car.call('/api/channels')).body.channels.find((c: any) => c.name === 'Info Continu');
+      const play = (await car.call(`/api/channels/${encodeURIComponent(channel.id)}/play`)).body;
+      expect(play.audioOnly).toBe(true);
+      const res = await fetch(`${base}/${play.url.replace(/^stream\//, 'audio/')}`);
+      expect(res.status).toBe(200);
+      expect(res.headers.get('content-type')).toBe('audio/aac');
+      const out = path.join(dir, 'out.aac');
+      fs.writeFileSync(out, Buffer.from(await res.arrayBuffer()));
+      const probe = JSON.parse(spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_type,codec_name,channels:format=duration', '-of', 'json', out], { encoding: 'utf-8' }).stdout);
+      expect(probe.streams).toEqual([expect.objectContaining({ codec_type: 'audio', codec_name: 'aac', channels: 2 })]);
+      expect(Number(probe.format.duration)).toBeGreaterThan(4);
+      expect((await fetch(`${base}/audio/faux.jeton/${play.url.split('/')[2]}`)).status).toBe(403);
+    } finally {
+      iptv.setHls(null);
+    }
+  });
+});
+
 describe('lecture directe (option direct_play)', () => {
   const plays = async () => {
     const channel = (await car.call('/api/channels')).body.channels[0];

@@ -99,5 +99,6 @@ tesla-iptv/               Add-on Home Assistant (config.yaml, DOCS, CHANGELOG, t
 | `GET` | `/api/movies…`, `/api/series…` (dont `…/media`) | appareil déverrouillé ou administrateur |
 | `GET` | `/stream/:jeton/:ref` | jeton de lecture signé (appareil non révoqué) |
 | `GET` | `/transcode/:jeton/:ref?t=&a=&s=&sid=`, `…/start?t=` | jeton de lecture signé (conversion du son, sous-titres, par ffmpeg) |
+| `GET` | `/audio/:jeton/:ref` | jeton de lecture signé (chaîne en audio seul, AAC) |
 | `GET` | `/subtitles/:jeton/:sid?from=` | jeton de lecture signé (sous-titres WebVTT de la conversion en cours) |
 | `GET` | `/logo/:ref` | appareil déverrouillé ou administrateur |

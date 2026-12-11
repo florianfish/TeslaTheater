@@ -1,4 +1,6 @@
 import { randomBytes } from 'crypto';
+import fs from 'fs';
+import path from 'path';
 import http from 'http';
 import type { AddressInfo } from 'net';
 
@@ -12,6 +14,8 @@ export async function startFakeIptv() {
   const requests: string[] = [];
   /** Vrai fichier vidéo servi pour « Un film » (99.mkv), si le test en fournit un */
   let realMovie: Buffer | null = null;
+  /** Vrai flux HLS (dossier : index.m3u8 + segments) servi pour la chaîne 1, si le test en fournit un */
+  let realHls: string | null = null;
 
   const m3u = () =>
     [
@@ -114,6 +118,11 @@ export async function startFakeIptv() {
       return send(400, 'application/json', '[]');
     }
 
+    if (realHls && url.pathname.startsWith('/edge/live/u/p/1/')) {
+      const file = path.join(realHls, path.basename(url.pathname));
+      if (!fs.existsSync(file)) return send(404, 'text/plain', 'not found');
+      return send(200, file.endsWith('.m3u8') ? 'application/vnd.apple.mpegurl' : 'video/mp2t', fs.readFileSync(file));
+    }
     // Flux HLS : la playlist maître redirige vers un « edge », comme beaucoup de fournisseurs
     if (/^\/live\/[^/]+\/[^/]+\/\d+\.m3u8$/.test(url.pathname)) {
       res.writeHead(302, { Location: `${base}/edge${url.pathname.replace('.m3u8', '')}/index.m3u8?tok=abc` });
@@ -160,6 +169,9 @@ export async function startFakeIptv() {
     close: () => server.close(),
     setMovie: (b: Buffer) => {
       realMovie = b;
+    },
+    setHls: (dir: string | null) => {
+      realHls = dir;
     },
   };
 }

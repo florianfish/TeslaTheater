@@ -3,7 +3,7 @@ import Hls from 'hls.js';
 import { ChevronDown, ChevronLeft, ChevronUp, List, Maximize, Pause, Play, Radio, Star, Tv, Volume2 } from 'lucide-react';
 import { api, channelName, type ChannelInfo } from '../api';
 import { backTarget, getFavorites, pushRecent, toggleFavorite } from '../favorites';
-import { getQualities, qualityOf } from '../quality';
+import { alternatives, getQualities, qualityOf } from '../quality';
 import { fmtMbps, useBitrate } from '../bitrate';
 import { DIRECT_TIMEOUT_MS, directCandidate, markDirectFailed, viaLabel, type Via } from '../direct';
 import { ChannelLogo } from '../ui';
@@ -20,6 +20,23 @@ interface PlayInfo {
 
 // Mode audio seul gardé pendant le zapping (onglet en cours)
 const AUDIO_ONLY_KEY = 'tiptv:audio-only';
+
+// Secours automatique : chaîne d'origine, versions déjà essayées (pas de boucle), version en cours
+const FALLBACK_KEY = 'tiptv:fallback';
+/** Sans image depuis ce délai (relais) : passage sur une autre version de la chaîne */
+const STALL_FALLBACK_MS = 12_000;
+interface Fallback {
+  from: string;
+  to: string;
+  tried: string[];
+}
+const readFallback = (): Fallback | null => {
+  try {
+    return JSON.parse(sessionStorage.getItem(FALLBACK_KEY) ?? 'null');
+  } catch {
+    return null;
+  }
+};
 
 type Stop = () => void;
 
@@ -72,7 +89,9 @@ function startHls(
     if (!data.fatal) return;
     if (data.details === Hls.ErrorDetails.MANIFEST_PARSING_ERROR) return onNotHls();
     if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
-      onError('Connexion au flux perdue, nouvel essai…', true);
+      // Chaîne absente chez le fournisseur : erreur franche (le secours bascule tout de suite)
+      if (data.details === Hls.ErrorDetails.MANIFEST_LOAD_ERROR && data.response?.code === 404) onError('Chaîne introuvable chez le fournisseur.');
+      else onError('Connexion au flux perdue, nouvel essai…', true);
       setTimeout(() => !destroyed && hls.startLoad(), 2000);
     } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
       hls.recoverMediaError();
@@ -114,6 +133,8 @@ export default function Player({ id }: { id: string }) {
   const [canAudio, setCanAudio] = useState(false);
   const audioOnlyRef = useRef(audioOnly);
   audioOnlyRef.current = audioOnly;
+  // Secours : message sur la version choisie automatiquement
+  const [fallbackFrom, setFallbackFrom] = useState('');
 
   const tags = data?.source?.tags ?? [];
   const channel = data?.channels.find((c) => c.id === id);
@@ -126,6 +147,19 @@ export default function Player({ id }: { id: string }) {
   const index = siblings.findIndex((c) => c.id === id);
   const go = (c?: ChannelInfo) => c && (window.location.hash = `/chaine/${encodeURIComponent(c.id)}`);
 
+  // Chaîne muette ou en échec : une autre version (même nom, autre qualité ou autre catégorie)
+  const tryFallback = useRef<() => boolean>(() => false);
+  tryFallback.current = () => {
+    if (!data || !channel || videoRef.current?.paused) return false;
+    const fb = readFallback();
+    const chain = fb?.to === id ? fb : { from: channelName(channel.name), to: id, tried: [id] };
+    const next = alternatives(channel, data.channels).find((c) => !chain.tried.includes(c.id));
+    if (!next) return false;
+    sessionStorage.setItem(FALLBACK_KEY, JSON.stringify({ from: chain.from, to: next.id, tried: [...chain.tried, next.id] } satisfies Fallback));
+    go(next);
+    return true;
+  };
+
   const showOverlay = useCallback(() => {
     setOverlay(true);
     clearTimeout(hideTimer.current);
@@ -134,6 +168,13 @@ export default function Player({ id }: { id: string }) {
 
   useEffect(() => {
     showOverlay();
+    // Arrivée par le secours : message ; sinon (choix manuel) on repart de zéro
+    const fb = readFallback();
+    if (fb?.to === id) setFallbackFrom(fb.from);
+    else {
+      sessionStorage.removeItem(FALLBACK_KEY);
+      setFallbackFrom('');
+    }
     setFavorite(getFavorites().includes(id));
     pushRecent(id);
     const video = videoRef.current!;
@@ -174,6 +215,7 @@ export default function Player({ id }: { id: string }) {
           stop();
           clearTimeout(watchdog);
           played.current = false;
+          lastProgress.current = Date.now();
           setVia(isDirect ? 'direct' : 'relay');
           setHls(null);
           let switched = false;
@@ -187,7 +229,7 @@ export default function Player({ id }: { id: string }) {
           const fail = (m: string, soft = false) => {
             if (isDirect) return fallback();
             if (soft) softError.current = m;
-            else setError(m);
+            else if (!tryFallback.current()) setError(m);
           };
           if (isDirect) watchdog = setTimeout(() => !played.current && fallback(), DIRECT_TIMEOUT_MS);
           if (kind === 'mpegts') {
@@ -238,6 +280,13 @@ export default function Player({ id }: { id: string }) {
     };
   });
 
+  // Message du secours : quelques secondes
+  useEffect(() => {
+    if (!fallbackFrom) return;
+    const t = setTimeout(() => setFallbackFrom(''), 8000);
+    return () => clearTimeout(t);
+  }, [fallbackFrom]);
+
   const toggleAudioOnly = () => {
     const next = !audioOnly;
     sessionStorage.setItem(AUDIO_ONLY_KEY, next ? '1' : '');
@@ -250,6 +299,7 @@ export default function Player({ id }: { id: string }) {
     const timer = setInterval(() => {
       const video = videoRef.current;
       const stalled = !!video && !video.paused && Date.now() - lastProgress.current > 4000;
+      if (stalled && Date.now() - lastProgress.current > STALL_FALLBACK_MS && tryFallback.current()) return;
       if (stalled && softError.current) setError(softError.current);
       else if (stalled) setError('Chargement du flux…');
       else setError((e) => (e === softError.current || e === 'Chargement du flux…' || e.startsWith('Connexion') ? '' : e));
@@ -318,6 +368,12 @@ export default function Player({ id }: { id: string }) {
             <Tv size={24} aria-hidden="true" /> Revenir à la vidéo
           </button>
         </div>
+      )}
+
+      {fallbackFrom && channel && !error && (
+        <p role="status" className="absolute bottom-[96px] left-1/2 m-0 max-w-[90%] -translate-x-1/2 rounded-2xl bg-black/85 px-5 py-3 text-center text-base lg:bottom-[156px] lg:text-lg">
+          {fallbackFrom} ne répond pas : passage automatique sur {channelName(channel.name)}.
+        </p>
       )}
 
       {error && (

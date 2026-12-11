@@ -124,6 +124,7 @@ export default function Devices({ me, onChange }: { me: Me; onChange: () => void
           </div>
         ))}
         <p className="m-0 text-sm leading-normal text-muted">Ces réglages se changent dans la configuration de l’add-on Home Assistant.</p>
+        <p className="m-0 text-sm text-[#5C626C]">Tesla IPTV v{me.version}</p>
         <div className="flex-1" />
         {me.role === 'device' && me.pinEnabled && (
           <Button onClick={lockNow} className="h-[60px]">

@@ -8,6 +8,7 @@
 - Les fausses chaînes servant de titres (« #### FRANCE #### », « ★★ SPORT ★★ », « ## FR ## »…) sont masquées tout de suite, même dans les sources importées avant, sans avoir à les actualiser.
 - Catégories sur une seule ligne qui défile (au doigt, ou à la molette sur PC) au lieu de plusieurs lignes.
 - Noms des chaînes sans le préfixe répété du fournisseur (« VIP: FRANCE 2 » → « FRANCE 2 », « PRIME: CNN » → « CNN »).
+- Version affichée discrètement en bas du menu (et dans Réglages sur téléphone).
 - Les sources sont actualisées une minute après le démarrage de l'add-on.
 
 ## 1.0.2

@@ -9,7 +9,7 @@ import { groupLabel, useChannels } from '../useChannels';
 const ALL = 'Toutes';
 const FAVORITES = 'Favoris';
 
-function Nav({ current }: { current: string }) {
+function Nav({ current, version }: { current: string; version?: string }) {
   const items = [
     { label: 'Live TV', href: '#/', icon: Tv },
     { label: 'Films', href: '#/films', icon: Clapperboard },
@@ -38,6 +38,8 @@ function Nav({ current }: { current: string }) {
           {label}
         </a>
       ))}
+      {/* Version en bas de la barre latérale (écran large seulement : sur téléphone, dans Réglages) */}
+      {version && <span className="mt-auto hidden pt-4 text-[12px] text-[#5C626C] sm:block">v{version}</span>}
     </nav>
   );
 }
@@ -78,7 +80,7 @@ export default function Home({ me }: { me: Me }) {
 
   return (
     <div className="flex h-full flex-col-reverse overflow-hidden sm:flex-row">
-      <Nav current={group === FAVORITES ? 'Favoris' : 'Live TV'} />
+      <Nav current={group === FAVORITES ? 'Favoris' : 'Live TV'} version={me.version} />
       <main className="flex min-h-0 min-w-0 flex-1 flex-col gap-5 overflow-y-auto px-4 py-5 sm:px-8 sm:py-6">
         <header className="flex flex-wrap items-center gap-4">
           <h1 className="m-0 text-[28px] font-bold tracking-tight sm:text-[32px]">Live TV</h1>
@@ -183,9 +185,7 @@ export default function Home({ me }: { me: Me }) {
             </section>
           </>
         )}
-        <footer className="mt-auto text-[13px] text-muted">
-          Tesla IPTV {me.version} {me.role === 'admin' ? '· administrateur' : ''}
-        </footer>
+        {me.role === 'admin' && <footer className="mt-auto text-[13px] text-muted">Connecté en administrateur</footer>}
       </main>
     </div>
   );

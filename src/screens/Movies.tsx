@@ -87,7 +87,7 @@ export default function Movies({ me }: { me: Me }) {
 
   return (
     <div className="flex h-full flex-col-reverse overflow-hidden sm:flex-row">
-      <Nav current="Films" />
+      <Nav current="Films" version={me.version} />
       <main className="flex min-h-0 min-w-0 flex-1 flex-col gap-5 overflow-y-auto px-4 py-5 sm:px-8 sm:py-6">
         <header className="flex flex-wrap items-center gap-4">
           <h1 className="m-0 text-[28px] font-bold tracking-tight sm:text-[32px]">Films</h1>
@@ -188,7 +188,6 @@ export default function Movies({ me }: { me: Me }) {
             </section>
           </>
         )}
-        <footer className="mt-auto text-[13px] text-muted">Tesla IPTV {me.version}</footer>
       </main>
     </div>
   );

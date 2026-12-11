@@ -1,5 +1,5 @@
 name: Tesla IPTV
-version: "1.3.0"
+version: "1.4.0"
 slug: tesla_iptv
 description: Tes chaînes TV IPTV (M3U, Xtream) dans le navigateur de la Tesla, en accès privé
 url: https://github.com/florianfish/TeslaTheater

@@ -1,5 +1,9 @@
 # Changelog
 
+## À venir
+
+- Lecteur de films et d'épisodes : **choix de la piste audio** (VF / VO…) quand le fichier en a plusieurs. La piste choisie est convertie par le serveur, à la même position. La fiche liste toutes les pistes, avec leur nom (« VFF », « VO »…).
+
 ## 1.4.0
 
 - Films et séries : la fiche affiche le **détail son et vidéo** (définition, codec, pistes audio et langues), avec un avertissement si le navigateur ne peut pas lire l'image (HEVC) ou le son.

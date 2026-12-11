@@ -519,20 +519,19 @@ async function probeOnce(key: string, url: string | null, allowProbe: boolean): 
   return m;
 }
 
-/** Pistes son / vidéo d'un film : annoncées par Xtream, sinon lues par ffprobe (si allowProbe) */
+/**
+ * Pistes son / vidéo d'un film : lues par ffprobe (toutes les pistes audio, si allowProbe), sinon celles
+ * annoncées par Xtream (première piste audio seulement)
+ */
 export async function movieMedia(source: Source, movie: Movie, allowProbe: boolean): Promise<MediaInfo | null> {
-  const info = await movieInfo(source, movie);
-  if (info?.media) return info.media;
-  return probeOnce(movie.id, decrypt(movie.url), allowProbe);
+  const probedMedia = await probeOnce(movie.id, decrypt(movie.url), allowProbe);
+  return probedMedia ?? (await movieInfo(source, movie))?.media ?? null;
 }
 
 /** Pistes son / vidéo d'un épisode */
 export async function episodeMedia(source: Source, s: Series, episodeId: string, allowProbe: boolean): Promise<MediaInfo | null> {
-  if (!s.episodes && s.seriesId) {
-    const m = (await xtreamSeriesInfo(source, s)).media.get(episodeId);
-    if (m) return m;
-  }
   const key = `${s.id}/${episodeId}`;
-  if (probed.has(key) || !allowProbe) return probed.get(key) ?? null;
-  return probeOnce(key, await episodeUrl(source, s, episodeId), true);
+  const probedMedia = probed.has(key) || !allowProbe ? (probed.get(key) ?? null) : await probeOnce(key, await episodeUrl(source, s, episodeId), true);
+  if (probedMedia || s.episodes || !s.seriesId) return probedMedia;
+  return (await xtreamSeriesInfo(source, s)).media.get(episodeId) ?? null;
 }

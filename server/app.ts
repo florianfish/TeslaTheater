@@ -6,6 +6,8 @@ import {
   approvePairing,
   clientIp,
   collectPairing,
+  forwardedHost,
+  forwardedProto,
   lock,
   publicDevice,
   rateLimited,
@@ -71,6 +73,15 @@ function kindOf(url: string, fallback: 'auto' | 'file') {
 // Recherche sans accents ni majuscules (« eté » trouve « Été »)
 const fold = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
+/**
+ * Lien de lecture : toujours le relais (url), et l'adresse du fournisseur (direct) seulement si l'option
+ * direct_play est activée. Sans elle, aucune URL du fournisseur ne sort vers le navigateur.
+ */
+function playInfo(req: Request, url: string, fallback: 'auto' | 'file') {
+  const token = streamToken(req.viewer?.device?.id ?? 'admin');
+  return { url: playPath(token, url), kind: kindOf(url, fallback), ...(config.directPlay() ? { direct: url } : {}) };
+}
+
 const publicMovie = (m: Movie) => ({ id: m.id, name: m.name, group: m.group, poster: logoPath(m.poster), year: m.year, rating: m.rating });
 
 const publicSeries = (s: Series) => ({ id: s.id, name: s.name, group: s.group, poster: logoPath(s.poster), year: s.year, rating: s.rating });
@@ -123,9 +134,7 @@ const sendError = (res: Response, e: unknown) => {
 function publicBase(req: Request): string {
   const configured = config.publicUrl();
   if (configured) return configured;
-  const proto = String(req.headers['x-forwarded-proto'] ?? req.protocol).split(',')[0];
-  const host = String(req.headers['x-forwarded-host'] ?? req.headers.host ?? 'localhost').split(',')[0];
-  return `${proto}://${host}`;
+  return `${forwardedProto(req)}://${forwardedHost(req)}`;
 }
 
 export function createApp(options: AppOptions = {}) {
@@ -241,8 +250,7 @@ export function createApp(options: AppOptions = {}) {
     const channel = source && getChannels(source.id).find((c) => c.id === id);
     const url = channel && decrypt(channel.url);
     if (!channel || !url) return res.status(404).json({ error: 'Chaîne introuvable' });
-    const token = streamToken(req.viewer?.device?.id ?? 'admin');
-    res.json({ url: playPath(token, url), kind: kindOf(url, 'auto') });
+    res.json(playInfo(req, url, 'auto'));
   });
 
   // --- Films ---
@@ -262,8 +270,7 @@ export function createApp(options: AppOptions = {}) {
     const found = findMovie(String(req.params.id));
     const url = found && decrypt(found.movie.url);
     if (!url) return res.status(404).json({ error: 'Film introuvable' });
-    const token = streamToken(req.viewer?.device?.id ?? 'admin');
-    res.json({ url: playPath(token, url), kind: kindOf(url, 'file') });
+    res.json(playInfo(req, url, 'file'));
   });
 
   // --- Séries ---
@@ -291,8 +298,7 @@ export function createApp(options: AppOptions = {}) {
     try {
       const url = await episodeUrl(found.source, found.series, str(req.params.ep, 40));
       if (!url) return res.status(404).json({ error: 'Épisode introuvable' });
-      const token = streamToken(req.viewer?.device?.id ?? 'admin');
-      res.json({ url: playPath(token, url), kind: kindOf(url, 'file') });
+      res.json(playInfo(req, url, 'file'));
     } catch (e) {
       sendError(res, e);
     }
@@ -366,6 +372,8 @@ export function createApp(options: AppOptions = {}) {
         maxPinAttempts: MAX_PIN_ATTEMPTS,
         adminLogin: Boolean(config.adminPassword()),
         refreshHours: config.refreshHours(),
+        directPlay: config.directPlay(),
+        trustedProxy: config.trustedProxy(),
       },
     });
   });

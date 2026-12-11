@@ -22,8 +22,17 @@ export function parseCookies(req: Request): Record<string, string> {
   return out;
 }
 
-const isHttps = (req: Request) =>
-  req.secure || String(req.headers['x-forwarded-proto'] ?? '').split(',')[0].trim() === 'https';
+const firstHeader = (v: string | string[] | undefined) => String(Array.isArray(v) ? v[0] : (v ?? '')).split(',')[0].trim();
+
+/** Schéma vu par le navigateur : x-forwarded-proto du proxy (Zoraxy, Cloudflare), sinon la connexion elle-même */
+export const forwardedProto = (req: Request) =>
+  (config.trustedProxy() !== 'none' && firstHeader(req.headers['x-forwarded-proto'])) || (req.secure ? 'https' : req.protocol);
+
+/** Hôte vu par le navigateur : x-forwarded-host du proxy, sinon Host */
+export const forwardedHost = (req: Request) =>
+  (config.trustedProxy() !== 'none' && firstHeader(req.headers['x-forwarded-host'])) || firstHeader(req.headers.host) || 'localhost';
+
+const isHttps = (req: Request) => forwardedProto(req) === 'https';
 
 export function setCookie(req: Request, res: Response, name: string, value: string, maxAgeSec: number) {
   const parts = [`${name}=${encodeURIComponent(value)}`, 'Path=/', 'HttpOnly', 'SameSite=Lax', `Max-Age=${maxAgeSec}`];
@@ -45,10 +54,28 @@ export function rateLimited(key: string, max: number, windowMs: number): boolean
   entry.count += 1;
   return entry.count > max;
 }
-export const clientIp = (req: Request) =>
-  String(req.headers['cf-connecting-ip'] ?? req.headers['x-forwarded-for'] ?? req.socket.remoteAddress ?? '')
-    .split(',')[0]
-    .trim();
+/**
+ * Adresse du client pour les limites d'essais. Un en-tête n'est cru que s'il vient du proxy choisi (option trusted_proxy) :
+ * - cloudflare : cf-connecting-ip, puis la première adresse de x-forwarded-for ;
+ * - zoraxy : la dernière adresse de x-forwarded-for (celle qu'ajoute Zoraxy ; les précédentes peuvent être forgées), ou x-real-ip ;
+ *   cf-connecting-ip est ignoré (sans Cloudflare devant, n'importe qui peut l'envoyer) ;
+ * - none : l'adresse de la connexion seulement.
+ */
+export function clientIp(req: Request): string {
+  const socket = req.socket.remoteAddress ?? '';
+  const xff = String(req.headers['x-forwarded-for'] ?? '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  switch (config.trustedProxy()) {
+    case 'cloudflare':
+      return firstHeader(req.headers['cf-connecting-ip']) || xff[0] || socket;
+    case 'zoraxy':
+      return xff[xff.length - 1] || firstHeader(req.headers['x-real-ip']) || socket;
+    default:
+      return socket;
+  }
+}
 
 // --- Sessions ---
 

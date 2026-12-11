@@ -28,7 +28,17 @@ const intSetting = (env: string, option: string, fallback: number, min: number, 
   return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
 };
 
+export type TrustedProxy = 'none' | 'zoraxy' | 'cloudflare';
+const PROXIES: TrustedProxy[] = ['none', 'zoraxy', 'cloudflare'];
+
 export const config = {
+  /** Lecture directe : le navigateur reçoit aussi l'adresse du fournisseur et la tente avant le relais */
+  directPlay: () => /^(true|1|yes|on)$/i.test(setting('DIRECT_PLAY', 'direct_play')),
+  /** Proxy HTTPS devant l'add-on : seul lui décide des en-têtes d'IP client et d'adresse transmise */
+  trustedProxy: (): TrustedProxy => {
+    const v = setting('TRUSTED_PROXY', 'trusted_proxy').trim().toLowerCase() as TrustedProxy;
+    return PROXIES.includes(v) ? v : 'zoraxy';
+  },
   /** Mot de passe administrateur (téléphone) ; vide = administration seulement depuis Home Assistant */
   adminPassword: () => setting('ADMIN_PASSWORD', 'admin_password'),
   /** Code PIN des appareils jumelés (4 à 8 chiffres) ; vide = pas de code */

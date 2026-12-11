@@ -18,10 +18,12 @@ panel_title: Tesla IPTV
 ports:
   3000/tcp: null
 ports_description:
-  3000/tcp: Interface web (accès direct, à exposer seulement derrière un tunnel HTTPS)
+  3000/tcp: Interface web (à exposer seulement derrière un proxy HTTPS, ex. Zoraxy)
 # Mot de passe administrateur : connexion depuis le téléphone pour autoriser la voiture (vide = seulement depuis HA)
 # Code PIN demandé sur les appareils jumelés (4 à 8 chiffres, vide = pas de code)
-# Adresse publique (tunnel Cloudflare…) : utilisée dans le QR code de jumelage
+# Adresse publique (https://tv.exemple.fr derrière Zoraxy) : utilisée dans le QR code de jumelage
+# Lecture directe : le navigateur tente l'adresse du fournisseur avant le relais (désactivée par défaut)
+# Proxy de confiance : seul proxy dont on croit les en-têtes d'IP client (limites d'essais)
 options:
   admin_password: ""
   pin_code: ""
@@ -29,6 +31,8 @@ options:
   session_days: 90
   lock_minutes: 30
   refresh_hours: 12
+  direct_play: false
+  trusted_proxy: zoraxy
 schema:
   admin_password: password?
   pin_code: match(^(\d{4,8})?$)?
@@ -36,6 +40,8 @@ schema:
   session_days: int(1,365)?
   lock_minutes: int(1,1440)?
   refresh_hours: int(0,168)?
+  direct_play: bool?
+  trusted_proxy: list(none|zoraxy|cloudflare)?
 environment:
   DATA_DIR: /data
 watchdog: http://[HOST]:[PORT:3000]/api/health

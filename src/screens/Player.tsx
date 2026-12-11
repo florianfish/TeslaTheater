@@ -4,12 +4,15 @@ import { ChevronDown, ChevronLeft, ChevronUp, List, Maximize, Pause, Play, Star,
 import { api, channelName, type ChannelInfo } from '../api';
 import { backTarget, getFavorites, pushRecent, toggleFavorite } from '../favorites';
 import { getQualities, qualityOf } from '../quality';
+import { DIRECT_TIMEOUT_MS, directCandidate, markDirectFailed, viaLabel, type Via } from '../direct';
 import { ChannelLogo } from '../ui';
 import { groupLabel, useChannels } from '../useChannels';
 
 interface PlayInfo {
   url: string;
   kind: 'hls' | 'mpegts' | 'auto';
+  /** Adresse du fournisseur (option lecture directe) */
+  direct?: string;
 }
 
 type Stop = () => void;
@@ -34,14 +37,19 @@ function startHls(
   onNotHls: () => void,
   onLevels: (hls: Hls) => void,
   onRecovered: () => void,
+  quick = false,
 ): Stop {
   if (!Hls.isSupported()) {
     video.src = url; // lecture HLS native (Safari)
     return () => video.removeAttribute('src');
   }
   // Fournisseurs IPTV souvent capricieux : plus de nouveaux essais avant de déclarer le flux perdu
-  const retry = { maxNumRetry: 6, retryDelayMs: 1000, maxRetryDelayMs: 8000 };
-  const policy = { default: { maxTimeToFirstByteMs: 15_000, maxLoadTimeMs: 30_000, timeoutRetry: retry, errorRetry: retry } };
+  // Essai en direct : abandon rapide, le relais prend le relais
+  const retry = quick ? { maxNumRetry: 0, retryDelayMs: 0, maxRetryDelayMs: 0 } : { maxNumRetry: 6, retryDelayMs: 1000, maxRetryDelayMs: 8000 };
+  const policy = {
+    default: { maxTimeToFirstByteMs: quick ? 6000 : 15_000, maxLoadTimeMs: quick ? 8000 : 30_000, timeoutRetry: retry, errorRetry: retry },
+  };
+  let destroyed = false;
   const hls = new Hls({
     lowLatencyMode: false,
     backBufferLength: 30,
@@ -59,7 +67,7 @@ function startHls(
     if (data.details === Hls.ErrorDetails.MANIFEST_PARSING_ERROR) return onNotHls();
     if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
       onError('Connexion au flux perdue, nouvel essai…', true);
-      setTimeout(() => hls.startLoad(), 2000);
+      setTimeout(() => !destroyed && hls.startLoad(), 2000);
     } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
       hls.recoverMediaError();
     } else {
@@ -68,7 +76,10 @@ function startHls(
   });
   hls.loadSource(url);
   hls.attachMedia(video);
-  return () => hls.destroy();
+  return () => {
+    destroyed = true;
+    hls.destroy();
+  };
 }
 
 export default function Player({ id }: { id: string }) {
@@ -88,6 +99,9 @@ export default function Player({ id }: { id: string }) {
   // Coupures passagères : message affiché seulement si l'image reste figée
   const lastProgress = useRef(Date.now());
   const softError = useRef('');
+  // Lecture directe ou via le relais du serveur (badge), et image reçue depuis le dernier démarrage
+  const [via, setVia] = useState<Via | null>(null);
+  const played = useRef(false);
 
   const tags = data?.source?.tags ?? [];
   const channel = data?.channels.find((c) => c.id === id);
@@ -113,7 +127,9 @@ export default function Player({ id }: { id: string }) {
     const video = videoRef.current!;
     let stop: Stop = () => {};
     let cancelled = false;
+    let watchdog: ReturnType<typeof setTimeout> | undefined;
     setError('');
+    setVia(null);
     softError.current = '';
     lastProgress.current = Date.now();
     setHls(null);
@@ -127,39 +143,61 @@ export default function Player({ id }: { id: string }) {
       });
 
     api<PlayInfo>(`api/channels/${encodeURIComponent(id)}/play`)
-      .then(async ({ url, kind }) => {
+      .then(({ url, kind, direct }) => {
         if (cancelled) return;
-        const fail = (m: string, soft = false) => {
-          if (soft) softError.current = m;
-          else setError(m);
+        // src : adresse directe (si l'option est activée et l'hôte pas déjà en échec), sinon le relais
+        const start = async (src: string, isDirect: boolean) => {
+          stop();
+          clearTimeout(watchdog);
+          played.current = false;
+          setVia(isDirect ? 'direct' : 'relay');
+          setHls(null);
+          let switched = false;
+          // Échec en direct (contenu mixte, CORS, réseau, rien d'affiché) : relais, sans message
+          const fallback = () => {
+            if (switched || cancelled) return;
+            switched = true;
+            markDirectFailed(src);
+            start(url, false);
+          };
+          const fail = (m: string, soft = false) => {
+            if (isDirect) return fallback();
+            if (soft) softError.current = m;
+            else setError(m);
+          };
+          if (isDirect) watchdog = setTimeout(() => !played.current && fallback(), DIRECT_TIMEOUT_MS);
+          if (kind === 'mpegts') {
+            stop = await startMpegts(video, src, fail);
+          } else {
+            stop = startHls(
+              video,
+              src,
+              fail,
+              async () => {
+                stop();
+                if (!cancelled && !switched) stop = await startMpegts(video, src, fail);
+                play();
+              },
+              (h) => {
+                setHls(h);
+                setTick((t) => t + 1);
+              },
+              () => {
+                softError.current = '';
+              },
+              isDirect,
+            );
+          }
+          if (!switched) play();
         };
-        if (kind === 'mpegts') {
-          stop = await startMpegts(video, url, fail);
-        } else {
-          stop = startHls(
-            video,
-            url,
-            fail,
-            async () => {
-              stop();
-              if (!cancelled) stop = await startMpegts(video, url, fail);
-              play();
-            },
-            (h) => {
-              setHls(h);
-              setTick((t) => t + 1);
-            },
-            () => {
-              softError.current = '';
-            },
-          );
-        }
-        play();
+        const candidate = directCandidate(direct);
+        start(candidate ?? url, Boolean(candidate));
       })
       .catch((e) => setError(e.message));
 
     return () => {
       cancelled = true;
+      clearTimeout(watchdog);
       stop();
     };
   }, [id, showOverlay]);
@@ -222,6 +260,7 @@ export default function Player({ id }: { id: string }) {
         onPlaying={() => {
           lastProgress.current = Date.now();
           softError.current = '';
+          played.current = true;
         }}
       />
 
@@ -261,6 +300,11 @@ export default function Player({ id }: { id: string }) {
               <span className="shrink-0 rounded-md bg-[#E03131] px-2 py-0.5 text-xs font-bold text-white lg:px-3 lg:py-1.5 lg:text-sm">
                 DIRECT
               </span>
+              {via && (
+                <span className="hidden shrink-0 rounded-md bg-white/12 px-2 py-0.5 text-xs font-semibold text-soft sm:inline lg:px-2.5 lg:py-1 lg:text-sm">
+                  {viaLabel(via)}
+                </span>
+              )}
             </span>
             <span className="truncate text-sm text-soft lg:text-base">
               {channel ? groupLabel(channel.group, tags) : ''} {data?.source ? `· ${data.source.name}` : ''}

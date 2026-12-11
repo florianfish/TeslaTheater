@@ -3,10 +3,13 @@ import Hls from 'hls.js';
 import { ChevronLeft, Maximize, Pause, Play, RotateCcw, RotateCw, VolumeX } from 'lucide-react';
 import { api, fmtTime, type MovieDetail } from '../api';
 import { saveResume } from '../resume';
+import { DIRECT_TIMEOUT_MS, directCandidate, markDirectFailed, viaLabel, type Via } from '../direct';
 
 interface PlayInfo {
   url: string;
   kind: 'file' | 'hls' | 'mpegts';
+  /** Adresse du fournisseur (option lecture directe) */
+  direct?: string;
 }
 
 export interface VodMeta {
@@ -59,6 +62,11 @@ export function VodPlayer({
   const [overlay, setOverlay] = useState(true);
   const [noSound, setNoSound] = useState(false);
   const hideTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  // Lecture directe ou via le relais (badge) ; repli vers le relais tant que l'essai direct est en cours
+  const [via, setVia] = useState<Via | null>(null);
+  const fallbackRef = useRef<(() => void) | null>(null);
+  const loaded = useRef(false);
+  const seekTo = useRef(start);
   const movieRef = useRef<VodMeta | null>(meta);
   movieRef.current = meta;
 
@@ -79,30 +87,58 @@ export function VodPlayer({
     const video = videoRef.current!;
     let stop = () => {};
     let cancelled = false;
+    let watchdog: ReturnType<typeof setTimeout> | undefined;
     api<PlayInfo>(playApi)
-      .then(async ({ url, kind }) => {
+      .then(({ url, kind, direct }) => {
         if (cancelled) return;
-        if (kind === 'hls' && Hls.isSupported()) {
-          const hls = new Hls({ startPosition: start || -1 });
-          hls.on(Hls.Events.ERROR, (_e, d) => d.fatal && setError('Lecture impossible : le serveur ne répond pas.'));
-          hls.loadSource(url);
-          hls.attachMedia(video);
-          stop = () => hls.destroy();
-        } else if (kind === 'mpegts') {
-          const { default: mpegts } = await import('mpegts.js');
-          const player = mpegts.createPlayer({ type: 'mpegts', isLive: false, url: new URL(url, window.location.href).toString() });
-          player.attachMediaElement(video);
-          player.load();
-          stop = () => player.destroy();
-        } else {
-          // Fichier (mp4, mkv…) lu directement : le navigateur demande des plages, le relais les transmet
-          video.src = url;
-          stop = () => {
-            video.removeAttribute('src');
-            video.load();
+        // src : adresse directe (option activée, hôte pas déjà en échec), sinon le relais du serveur
+        const begin = async (src: string, isDirect: boolean, at: number) => {
+          stop();
+          clearTimeout(watchdog);
+          loaded.current = false;
+          seekTo.current = at;
+          setVia(isDirect ? 'direct' : 'relay');
+          let switched = false;
+          // Échec en direct (contenu mixte, réseau, rien de lu) : relais à la même position, sans message
+          const fallback = () => {
+            if (switched || cancelled) return;
+            switched = true;
+            fallbackRef.current = null;
+            markDirectFailed(src);
+            const pos = video.currentTime > 1 ? video.currentTime : at;
+            begin(url, false, pos);
           };
-        }
-        video.play().catch(() => setPaused(true));
+          fallbackRef.current = isDirect ? fallback : null;
+          if (isDirect) watchdog = setTimeout(() => !loaded.current && fallback(), DIRECT_TIMEOUT_MS);
+          if (kind === 'hls' && Hls.isSupported()) {
+            const hls = new Hls({ startPosition: at || -1 });
+            hls.on(Hls.Events.ERROR, (_e, d) => {
+              if (!d.fatal) return;
+              if (isDirect) fallback();
+              else setError('Lecture impossible : le serveur ne répond pas.');
+            });
+            hls.loadSource(src);
+            hls.attachMedia(video);
+            stop = () => hls.destroy();
+          } else if (kind === 'mpegts') {
+            const { default: mpegts } = await import('mpegts.js');
+            const player = mpegts.createPlayer({ type: 'mpegts', isLive: false, url: new URL(src, window.location.href).toString() });
+            player.attachMediaElement(video);
+            if (isDirect) player.on(mpegts.Events.ERROR, fallback);
+            player.load();
+            stop = () => player.destroy();
+          } else {
+            // Fichier (mp4, mkv…) : le navigateur demande des plages (Range), au fournisseur ou au relais
+            video.src = src;
+            stop = () => {
+              video.removeAttribute('src');
+              video.load();
+            };
+          }
+          if (!switched) video.play().catch(() => setPaused(true));
+        };
+        const candidate = directCandidate(direct);
+        begin(candidate ?? url, Boolean(candidate), start);
       })
       .catch((e) => setError(e.message));
 
@@ -110,6 +146,8 @@ export function VodPlayer({
     window.addEventListener('pagehide', remember);
     return () => {
       cancelled = true;
+      clearTimeout(watchdog);
+      fallbackRef.current = null;
       remember();
       clearInterval(save);
       window.removeEventListener('pagehide', remember);
@@ -159,7 +197,7 @@ export function VodPlayer({
         onClick={togglePlay}
         onLoadedMetadata={(e) => {
           setDuration(e.currentTarget.duration);
-          if (start > 0 && e.currentTarget.currentTime < 1) e.currentTarget.currentTime = start;
+          if (seekTo.current > 0 && e.currentTarget.currentTime < 1) e.currentTarget.currentTime = seekTo.current;
         }}
         onDurationChange={(e) => setDuration(e.currentTarget.duration)}
         onTimeUpdate={(e) => setTime(e.currentTarget.currentTime)}
@@ -175,13 +213,17 @@ export function VodPlayer({
           showOverlay();
         }}
         onCanPlay={() => setWaiting(false)}
+        onLoadedData={() => {
+          loaded.current = true;
+        }}
         onEnded={() => {
           remember();
           window.location.hash = (next ?? back).slice(1);
         }}
-        onError={() =>
-          setError('Cette vidéo n’est pas lisible par le navigateur (format non pris en charge, souvent un MKV en HEVC). Essaie une autre version.')
-        }
+        onError={() => {
+          if (fallbackRef.current) return fallbackRef.current();
+          setError('Cette vidéo n’est pas lisible par le navigateur (format non pris en charge, souvent un MKV en HEVC). Essaie une autre version.');
+        }}
       />
 
       {(error || (waiting && !paused)) && (
@@ -197,7 +239,11 @@ export function VodPlayer({
           </a>
           <span className="flex min-w-0 flex-1 flex-col">
             <span className="truncate text-lg font-bold lg:text-2xl">{meta?.name ?? ''}</span>
-            {meta?.subtitle && <span className="truncate text-sm text-soft lg:text-base">{meta.subtitle}</span>}
+            {(meta?.subtitle || via) && (
+              <span className="truncate text-sm text-soft lg:text-base">
+                {[meta?.subtitle, via && viaLabel(via)].filter(Boolean).join(' · ')}
+              </span>
+            )}
           </span>
           <button type="button" aria-label="Plein écran" onClick={fullscreen} className={`h-12 w-12 lg:h-16 lg:w-16 ${round}`}>
             <Maximize size={26} aria-hidden="true" />

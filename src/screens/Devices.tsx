@@ -11,6 +11,8 @@ interface Settings {
   maxPinAttempts: number;
   adminLogin: boolean;
   refreshHours: number;
+  directPlay: boolean;
+  trustedProxy: 'none' | 'zoraxy' | 'cloudflare';
 }
 
 const iconFor = (name: string) => (/tesla|model|voiture|car/i.test(name) ? Car : /phone|téléphone|mobile/i.test(name) ? Smartphone : Monitor);
@@ -65,6 +67,8 @@ export default function Devices({ me, onChange }: { me: Me; onChange: () => void
         ['Durée de session', 'Avant nouveau jumelage', `${settings.sessionDays} jours`],
         ['Tentatives PIN', 'Puis appareil révoqué', String(settings.maxPinAttempts)],
         ['Actualisation des sources', 'Automatique', settings.refreshHours ? `toutes les ${settings.refreshHours} h` : 'manuelle'],
+        ['Lecture directe', settings.directPlay ? 'Fournisseur d’abord, relais en secours' : 'Tout passe par le serveur', settings.directPlay ? 'activée' : 'désactivée'],
+        ['Proxy de confiance', 'IP client pour les limites d’essais', { none: 'aucun', zoraxy: 'Zoraxy', cloudflare: 'Cloudflare' }[settings.trustedProxy] ?? settings.trustedProxy],
       ]
     : [];
 

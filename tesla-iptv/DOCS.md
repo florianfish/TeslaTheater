@@ -9,13 +9,34 @@ Tes chaînes TV IPTV dans le navigateur de la Tesla : playlist M3U ou compte Xtr
 3. Onglet **Configuration** : renseigner au minimum le **Mot de passe administrateur** (12 caractères ou plus) et le **Code PIN**, puis démarrer l'add-on.
 4. Cocher **Afficher dans la barre latérale** : depuis Home Assistant, tu es administrateur sans autre mot de passe (ajout des sources, appareils).
 
-## Accès depuis la Tesla (HTTPS)
+## Accès depuis la voiture (HTTPS)
 
-Le navigateur de la voiture doit joindre l'add-on par une adresse HTTPS publique. Le plus simple, sans ouvrir de port sur la box : un tunnel Cloudflare (add-on « Cloudflared ») sur un sous-domaine dédié, par exemple `tv.exemple.fr`.
+Le navigateur de la voiture joint l'add-on par une adresse HTTPS publique, par exemple `tv.exemple.fr`. Le certificat est fourni par **Zoraxy** (Let's Encrypt) ; Cloudflare ne sert qu'au DNS.
 
-- Faire pointer ce sous-domaine vers l'add-on Tesla IPTV, port `3000` : par son nom d'hôte interne (visible sur la page **Infos** de l'add-on), ou par un port renseigné dans l'onglet **Réseau**.
-- Renseigner cette adresse dans l'option **Adresse publique** : c'est elle qu'encode le QR code de jumelage.
-- Ne pas exposer Home Assistant lui-même sur ce sous-domaine.
+1. **Cloudflare (DNS)** : enregistrement `A` (et `AAAA` en IPv6) `tv` vers l'IP publique de la box, en **DNS only** (nuage gris).
+2. **Box** : rediriger le port **443** vers la machine qui fait tourner Zoraxy (et le port **80** si le certificat est obtenu par challenge HTTP).
+3. **Zoraxy** :
+   - règle de proxy `tv.exemple.fr` → add-on Tesla IPTV, port `3000` (nom d'hôte interne visible sur la page **Infos** de l'add-on, ou port renseigné dans l'onglet **Réseau**) ;
+   - certificat Let's Encrypt par **ACME HTTP-01** (port 80 ouvert), ou par **DNS-01** avec un jeton d'API Cloudflare limité à la zone (`Zone → DNS → Modifier` sur ce seul domaine) si le port 80 reste fermé.
+4. Option **Adresse publique** : `https://tv.exemple.fr`. C'est elle qu'encode le QR code de jumelage (sans elle, l'add-on reprend l'hôte transmis par Zoraxy dans `X-Forwarded-Host` / `Host`).
+5. Option **Proxy de confiance** : `zoraxy` (défaut). L'adresse du client, pour les limites d'essais (mot de passe, PIN, jumelage), est alors la dernière de `X-Forwarded-For`, celle qu'ajoute Zoraxy ; un `CF-Connecting-IP` envoyé par un visiteur est ignoré. `cloudflare` ne se justifie que si le nuage orange (proxy Cloudflare) est activé, `none` si rien n'est devant l'add-on.
+
+Ne pas exposer Home Assistant lui-même sur ce sous-domaine.
+
+À savoir :
+
+- l'IP publique de la box est visible de quiconque résout `tv.exemple.fr` ;
+- plus de limite de débit ni de conditions Cloudflare sur la vidéo : les flux passent directement de la box à la voiture.
+
+## Lecture directe (option)
+
+Par défaut, toutes les vidéos passent par l'add-on : la voiture ne voit jamais l'adresse du fournisseur ni tes identifiants. Avec l'option **Lecture directe**, le navigateur reçoit aussi l'adresse du fournisseur et la lit d'abord en direct (plus de débit, la box ne relaie plus la vidéo). En cas d'échec, il repasse tout seul par l'add-on, sans message :
+
+- page en HTTPS et fournisseur en `http://` : la même adresse est tentée en `https://` (le navigateur bloque le contenu non chiffré) ;
+- refus du fournisseur (CORS pour les chaînes HLS), erreur réseau, ou aucune image après 8 secondes ;
+- un fournisseur qui a échoué n'est plus tenté en direct jusqu'à la fermeture de l'onglet.
+
+Le lecteur indique **Directe** ou **Via le serveur**, et l'état de l'option apparaît dans **Réglages → Sécurité**. Les identifiants du fournisseur sont visibles dans le navigateur des appareils jumelés : option réservée à un usage personnel.
 
 ## Jumeler la voiture
 
@@ -54,7 +75,8 @@ Sur **Live TV**, les boutons **Qualité** filtrent les chaînes d'après leur no
 
 - Seuls les appareils jumelés (cookie sécurisé, 90 jours par défaut) et l'administrateur accèdent aux chaînes. 5 codes PIN faux révoquent l'appareil.
 - La liste des appareils (**Réglages**) permet d'en révoquer un ; ses liens de lecture cessent aussitôt de fonctionner.
-- Les adresses et identifiants des sources sont chiffrés dans `/data` (clé propre à l'instance, `/data/secret.key`) et ne sont jamais envoyés au navigateur : la voiture ne voit que des liens opaques vers l'add-on, valables quelques heures.
+- Les adresses et identifiants des sources sont chiffrés dans `/data` (clé propre à l'instance, `/data/secret.key`) et ne sont jamais envoyés au navigateur, sauf si l'option **Lecture directe** est activée : la voiture ne voit que des liens opaques vers l'add-on, valables quelques heures.
+- Les limites d'essais se basent sur l'adresse IP du client donnée par le **proxy de confiance** seulement : un en-tête forgé par un visiteur ne permet pas de les contourner.
 - L'add-on ne relaie que les flux des sources enregistrées : ce n'est pas un proxy ouvert.
 - Le site n'est pas indexé (`robots.txt`, en-tête `X-Robots-Tag`).
 

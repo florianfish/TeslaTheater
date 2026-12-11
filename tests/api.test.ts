@@ -15,10 +15,11 @@ const URL_MARKER = randomBytes(8).toString('hex');
 // DATA_DIR et options avant le chargement du serveur
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tiptv-api-'));
 process.env.DATA_DIR = dataDir;
-fs.writeFileSync(
-  path.join(dataDir, 'options.json'),
-  JSON.stringify({ admin_password: ADMIN_PW, pin_code: '2468', session_days: 90, lock_minutes: 30 }),
-);
+const BASE_OPTIONS = { admin_password: ADMIN_PW, pin_code: '2468', session_days: 90, lock_minutes: 30 };
+/** Options de l'add-on, relues à chaque requête par le serveur */
+const setOptions = (extra: Record<string, unknown> = {}) =>
+  fs.writeFileSync(path.join(dataDir, 'options.json'), JSON.stringify({ ...BASE_OPTIONS, ...extra }));
+setOptions();
 
 let server: Server;
 let base = '';
@@ -27,12 +28,13 @@ let iptv: Awaited<ReturnType<typeof startFakeIptv>>;
 /** Client HTTP avec ses propres cookies (un par appareil) */
 function client() {
   const jar = new Map<string, string>();
-  const call = async (route: string, init: { method?: string; body?: unknown; raw?: boolean } = {}) => {
+  const call = async (route: string, init: { method?: string; body?: unknown; raw?: boolean; headers?: Record<string, string> } = {}) => {
     const res = await fetch(base + route, {
       method: init.method ?? (init.body === undefined ? 'GET' : 'POST'),
       headers: {
         ...(init.body === undefined ? {} : { 'Content-Type': 'application/json' }),
         Cookie: [...jar].map(([k, v]) => `${k}=${v}`).join('; '),
+        ...init.headers,
       },
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
       redirect: 'manual',
@@ -317,6 +319,43 @@ describe('séries', () => {
   });
 });
 
+describe('lecture directe (option direct_play)', () => {
+  const plays = async () => {
+    const channel = (await car.call('/api/channels')).body.channels[0];
+    const movie = (await car.call('/api/movies')).body.movies[0];
+    const series = (await car.call('/api/series')).body.series[0];
+    const ep = (await car.call(`/api/series/${series.id}`)).body.seasons[0].episodes[0];
+    return Promise.all([
+      car.call(`/api/channels/${encodeURIComponent(channel.id)}/play`),
+      car.call(`/api/movies/${encodeURIComponent(movie.id)}/play`),
+      car.call(`/api/series/${encodeURIComponent(series.id)}/episodes/${ep.id}/play`),
+    ]).then((all) => all.map((r) => r.body));
+  };
+
+  it("désactivée (défaut) : aucune adresse du fournisseur", async () => {
+    for (const p of await plays()) {
+      expect(p.direct).toBeUndefined();
+      expect(JSON.stringify(p)).not.toMatch(/127\.0\.0\.1|\/live\/|\/movie\/|\/series\//);
+    }
+    expect((await car.call('/api/devices')).body.settings.directPlay).toBe(false);
+  });
+
+  it('activée : adresse directe en plus du relais', async () => {
+    setOptions({ direct_play: true });
+    try {
+      const [live, movie, episode] = await plays();
+      expect(live.direct).toBe(`${iptv.base}/live/u/p/1.m3u8`);
+      expect(live.url).toMatch(/^stream\//);
+      expect(movie.direct).toBe(`${iptv.base}/movie/u/p/99.mkv`);
+      expect(episode.direct).toMatch(new RegExp(`^${iptv.base}/series/u/p/\\d+\\.(mp4|mkv)$`));
+      expect((await car.call('/api/devices')).body.settings.directPlay).toBe(true);
+    } finally {
+      setOptions();
+    }
+    expect((await plays()).every((p) => p.direct === undefined)).toBe(true);
+  });
+});
+
 describe('lecture via le relais', () => {
   let channels: any[];
   let playUrl = '';
@@ -377,5 +416,62 @@ describe('5 erreurs de PIN révoquent l’appareil', () => {
     expect(last.status).toBe(401);
     expect(last.body.revoked).toBe(true);
     expect((await tablet.call('/api/me')).body.role).toBe('none');
+  });
+});
+
+describe('proxy de confiance (option trusted_proxy)', () => {
+  const login = (headers: Record<string, string>) => client().call('/api/admin/login', { body: { password: WRONG }, headers });
+
+  it('zoraxy (défaut) : un cf-connecting-ip forgé ne contourne pas la limite de 5 essais', async () => {
+    const statuses: number[] = [];
+    for (let i = 0; i < 6; i++) {
+      // Le client forge cf-connecting-ip et une première adresse x-forwarded-for ; Zoraxy ajoute la vraie à la fin
+      const r = await login({ 'cf-connecting-ip': `198.51.100.${i}`, 'x-forwarded-for': `10.0.0.${i}, 203.0.113.7` });
+      statuses.push(r.status);
+    }
+    expect(statuses).toEqual([401, 401, 401, 401, 401, 429]);
+    // Une autre adresse ajoutée par Zoraxy a son propre compteur
+    expect((await login({ 'x-forwarded-for': '203.0.113.8' })).status).toBe(401);
+  });
+
+  it('cloudflare : cf-connecting-ip est cru', async () => {
+    setOptions({ trusted_proxy: 'cloudflare' });
+    try {
+      expect((await login({ 'cf-connecting-ip': '198.51.100.50', 'x-forwarded-for': '203.0.113.7' })).status).toBe(401);
+    } finally {
+      setOptions();
+    }
+  });
+
+  it('none : en-têtes ignorés, adresse de la connexion seulement', async () => {
+    setOptions({ trusted_proxy: 'none' });
+    try {
+      // 127.0.0.1 a déjà servi plus haut : on vérifie seulement qu'un en-tête ne crée pas de nouveau compteur
+      const statuses: number[] = [];
+      for (let i = 0; i < 6; i++) statuses.push((await login({ 'x-forwarded-for': `192.0.2.${i}`, 'x-real-ip': `192.0.2.${i}` })).status);
+      expect(statuses.at(-1)).toBe(429);
+    } finally {
+      setOptions();
+    }
+  });
+
+  it('cookie Secure et QR code d’après x-forwarded-proto / x-forwarded-host de Zoraxy', async () => {
+    const plain = await client().call('/api/admin/login', { body: { password: ADMIN_PW }, headers: { 'x-forwarded-for': '203.0.113.20' } });
+    expect(plain.cookies.join(';')).not.toMatch(/Secure/);
+    const https = await client().call('/api/admin/login', {
+      body: { password: ADMIN_PW },
+      headers: { 'x-forwarded-for': '203.0.113.21', 'x-forwarded-proto': 'https' },
+    });
+    expect(https.status).toBe(200);
+    expect(https.cookies.join(';')).toMatch(/Secure/);
+    const p = (await client().call('/api/pair/start', { body: {}, headers: { 'x-forwarded-proto': 'https', 'x-forwarded-host': 'tv.exemple.fr' } })).body;
+    expect(p.approveUrl).toBe(`https://tv.exemple.fr/#/approuver?code=${p.code}`);
+    setOptions({ public_url: 'https://tv.poisson.test/' });
+    try {
+      const q = (await client().call('/api/pair/start', { body: {}, headers: { 'x-forwarded-host': 'autre.tld' } })).body;
+      expect(q.approveUrl).toBe(`https://tv.poisson.test/#/approuver?code=${q.code}`);
+    } finally {
+      setOptions();
+    }
   });
 });

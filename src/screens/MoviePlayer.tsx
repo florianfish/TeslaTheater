@@ -3,6 +3,7 @@ import Hls from 'hls.js';
 import { ChevronLeft, Maximize, Pause, Play, RotateCcw, RotateCw, VolumeX } from 'lucide-react';
 import { api, fmtTime, type MovieDetail } from '../api';
 import { saveResume } from '../resume';
+import { fmtMbps, useBitrate } from '../bitrate';
 import { DIRECT_TIMEOUT_MS, directCandidate, markDirectFailed, viaLabel, type Via } from '../direct';
 
 interface PlayInfo {
@@ -67,6 +68,7 @@ export function VodPlayer({
   const fallbackRef = useRef<(() => void) | null>(null);
   const loaded = useRef(false);
   const seekTo = useRef(start);
+  const mbps = useBitrate(videoRef);
   const movieRef = useRef<VodMeta | null>(meta);
   movieRef.current = meta;
 
@@ -241,7 +243,7 @@ export function VodPlayer({
             <span className="truncate text-lg font-bold lg:text-2xl">{meta?.name ?? ''}</span>
             {(meta?.subtitle || via) && (
               <span className="truncate text-sm text-soft lg:text-base">
-                {[meta?.subtitle, via && viaLabel(via)].filter(Boolean).join(' · ')}
+                {[meta?.subtitle, via && viaLabel(via), mbps !== null && fmtMbps(mbps)].filter(Boolean).join(' · ')}
               </span>
             )}
           </span>

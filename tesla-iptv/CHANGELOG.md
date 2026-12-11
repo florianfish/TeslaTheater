@@ -1,5 +1,9 @@
 # Changelog
 
+## À venir
+
+- Lecteur : débit de la lecture en cours (Mbit/s) affiché à côté de « Directe » / « Via le serveur », pour les chaînes, films et épisodes.
+
 ## 1.2.0
 
 - L'application s'ouvre sur **Favoris** : chaînes, films et séries favoris, et « Reprendre ». Les films et séries se mettent en favori depuis leur fiche.

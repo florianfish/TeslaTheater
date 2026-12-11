@@ -4,6 +4,7 @@ import { ChevronDown, ChevronLeft, ChevronUp, List, Maximize, Pause, Play, Star,
 import { api, channelName, type ChannelInfo } from '../api';
 import { backTarget, getFavorites, pushRecent, toggleFavorite } from '../favorites';
 import { getQualities, qualityOf } from '../quality';
+import { fmtMbps, useBitrate } from '../bitrate';
 import { DIRECT_TIMEOUT_MS, directCandidate, markDirectFailed, viaLabel, type Via } from '../direct';
 import { ChannelLogo } from '../ui';
 import { groupLabel, useChannels } from '../useChannels';
@@ -102,6 +103,7 @@ export default function Player({ id }: { id: string }) {
   // Lecture directe ou via le relais du serveur (badge), et image reçue depuis le dernier démarrage
   const [via, setVia] = useState<Via | null>(null);
   const played = useRef(false);
+  const mbps = useBitrate(videoRef);
 
   const tags = data?.source?.tags ?? [];
   const channel = data?.channels.find((c) => c.id === id);
@@ -303,6 +305,7 @@ export default function Player({ id }: { id: string }) {
               {via && (
                 <span className="hidden shrink-0 rounded-md bg-white/12 px-2 py-0.5 text-xs font-semibold text-soft sm:inline lg:px-2.5 lg:py-1 lg:text-sm">
                   {viaLabel(via)}
+                  {mbps !== null && ` · ${fmtMbps(mbps)}`}
                 </span>
               )}
             </span>

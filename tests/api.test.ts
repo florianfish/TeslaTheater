@@ -271,6 +271,14 @@ describe('films', () => {
     expect((await fetch(`${base}/${mkv.url}`)).headers.get('content-type')).toBe('video/webm');
   });
 
+  it('nouveautés : les plus récents d’abord, une affiche par film', async () => {
+    const r = (await car.call('/api/movies?sort=recent')).body;
+    expect(r.hasRecent).toBe(true);
+    // Le Grand Voyage (le plus récent), puis la version 4K d'Été indien, ajoutée après l'originale
+    expect(r.movies.map((m: any) => m.name)).toEqual(['Le Grand Voyage', 'Été Indien 4K VOSTFR']);
+    expect(r.movies[1].versions).toBe(2);
+  });
+
   it('M3U : les entrées /movie/ deviennent des films ; désactivés, ils disparaissent', async () => {
     const r = await car.call(`/api/sources/${m3u.id}/movies`, { method: 'PUT', body: { enabled: true } });
     expect(r.body.movieCount).toBe(1);
@@ -294,6 +302,7 @@ describe('séries', () => {
     const list = (await car.call('/api/series')).body;
     expect(list.series).toEqual([expect.objectContaining({ name: 'Les Voisins', year: '2022', rating: '8' })]);
     expect(list.series[0].poster).toMatch(/^logo\//);
+    expect((await car.call('/api/series?sort=recent')).body.series.map((x: any) => x.name)).toEqual(['Les Voisins']);
     const detail = (await car.call(`/api/series/${list.series[0].id}`)).body;
     expect(detail).toMatchObject({ name: 'Les Voisins', plot: 'Une rue, des voisins.', genre: 'Comédie' });
     expect(detail.seasons.map((s: any) => [s.season, s.episodes.map((e: any) => e.title)])).toEqual([

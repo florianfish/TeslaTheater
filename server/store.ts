@@ -46,6 +46,8 @@ export interface Movie {
   /** URL du fichier, chiffrée */
   url: string;
   vodId?: number;
+  /** Ajout chez le fournisseur (secondes Unix, Xtream) */
+  added?: number;
 }
 
 export interface Episode {
@@ -65,6 +67,8 @@ export interface Series {
   rating: string;
   seriesId?: number;
   episodes?: Episode[];
+  /** Dernière mise à jour chez le fournisseur (secondes Unix, Xtream) */
+  added?: number;
 }
 
 export interface Device {

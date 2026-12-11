@@ -134,7 +134,15 @@ export interface RawMovie extends RawChannel {
   rating: string;
   /** Identifiant Xtream (fiche détaillée via get_vod_info) */
   vodId?: number;
+  /** Ajout chez le fournisseur (secondes Unix, Xtream) : rangée « Nouveautés » */
+  added?: number;
 }
+
+/** Date Xtream (« 1712345678 », en secondes) → secondes, si plausible */
+export const unixSeconds = (v: unknown): number | undefined => {
+  const n = Number(v);
+  return Number.isFinite(n) && n > 946_684_800 && n < 4_102_444_800 ? Math.floor(n) : undefined;
+};
 
 /** Films ou séries gardés : même filtre par groupe que les chaînes, titres décoratifs exclus */
 export function filterMovies<T extends { name: string; group: string }>(items: T[], tags: string[]) {
@@ -161,6 +169,8 @@ export interface RawSeries {
   seriesId?: number;
   /** Épisodes connus d'avance (playlist M3U) */
   episodes?: RawEpisode[];
+  /** Dernière mise à jour chez le fournisseur (secondes Unix, Xtream) */
+  added?: number;
 }
 
 export const isSeriesUrl = (url: string) => {
@@ -259,6 +269,7 @@ interface XtreamVod {
   container_extension?: string;
   rating?: string | number;
   year?: string | number;
+  added?: string | number;
 }
 
 export function xtreamMovieUrl(a: XtreamAccess, id: number | string, ext = 'mp4'): string {
@@ -279,6 +290,7 @@ export function xtreamMovies(a: XtreamAccess, categories: XtreamCategory[], vods
       logo: v.stream_icon || '',
       url: xtreamMovieUrl(a, v.stream_id, v.container_extension),
       vodId: v.stream_id,
+      added: unixSeconds(v.added),
     };
   });
 }
@@ -292,6 +304,7 @@ interface XtreamSeriesItem {
   releaseDate?: string;
   release_date?: string;
   year?: string | number;
+  last_modified?: string | number;
 }
 
 export function xtreamSeries(categories: XtreamCategory[], list: XtreamSeriesItem[]): RawSeries[] {
@@ -306,6 +319,7 @@ export function xtreamSeries(categories: XtreamCategory[], list: XtreamSeriesIte
       group: names.get(String(v.category_id)) ?? '',
       logo: v.cover || '',
       seriesId: v.series_id,
+      added: unixSeconds(v.last_modified),
     };
   });
 }

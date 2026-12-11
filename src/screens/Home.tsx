@@ -1,17 +1,18 @@
 import { useMemo, useState } from 'react';
-import { ChevronDown, ListVideo, Search, Settings, Star, Tv } from 'lucide-react';
-import { fmtCount, type ChannelInfo, type Me } from '../api';
+import { Clapperboard, ChevronDown, ListVideo, Search, Settings, Star, Tv } from 'lucide-react';
+import { channelName, fmtCount, type ChannelInfo, type Me } from '../api';
 import { getFavorites, getRecent } from '../favorites';
 import { useClock } from '../useClock';
-import { ChannelLogo, Message } from '../ui';
+import { ChannelLogo, Message, wheelToHorizontal } from '../ui';
 import { groupLabel, useChannels } from '../useChannels';
 
 const ALL = 'Toutes';
 const FAVORITES = 'Favoris';
 
-function Nav({ current }: { current: string }) {
+function Nav({ current, version }: { current: string; version?: string }) {
   const items = [
     { label: 'Live TV', href: '#/', icon: Tv },
+    { label: 'Films', href: '#/films', icon: Clapperboard },
     { label: 'Favoris', href: '#/?groupe=Favoris', icon: Star },
     { label: 'Sources', href: '#/sources', icon: ListVideo },
     { label: 'Réglages', href: '#/appareils', icon: Settings },
@@ -29,7 +30,7 @@ function Nav({ current }: { current: string }) {
           key={label}
           href={href}
           aria-current={current === label ? 'page' : undefined}
-          className={`flex h-16 w-20 flex-col items-center justify-center gap-1 rounded-2xl text-[13px] font-medium sm:h-20 sm:w-[88px] sm:gap-1.5 sm:text-[14px] ${
+          className={`flex h-16 w-[68px] flex-col items-center justify-center gap-1 rounded-2xl text-[13px] font-medium sm:h-20 sm:w-[88px] sm:gap-1.5 sm:text-[14px] ${
             current === label ? 'bg-line text-white' : 'text-[#8A909B]'
           }`}
         >
@@ -37,6 +38,8 @@ function Nav({ current }: { current: string }) {
           {label}
         </a>
       ))}
+      {/* Version en bas de la barre latérale (écran large seulement : sur téléphone, dans Réglages) */}
+      {version && <span className="mt-auto hidden pt-4 text-[12px] text-[#5C626C] sm:block">v{version}</span>}
     </nav>
   );
 }
@@ -77,7 +80,7 @@ export default function Home({ me }: { me: Me }) {
 
   return (
     <div className="flex h-full flex-col-reverse overflow-hidden sm:flex-row">
-      <Nav current={group === FAVORITES ? 'Favoris' : 'Live TV'} />
+      <Nav current={group === FAVORITES ? 'Favoris' : 'Live TV'} version={me.version} />
       <main className="flex min-h-0 min-w-0 flex-1 flex-col gap-5 overflow-y-auto px-4 py-5 sm:px-8 sm:py-6">
         <header className="flex flex-wrap items-center gap-4">
           <h1 className="m-0 text-[28px] font-bold tracking-tight sm:text-[32px]">Live TV</h1>
@@ -116,7 +119,7 @@ export default function Home({ me }: { me: Me }) {
 
         {channels.length > 0 && (
           <>
-            <div role="group" aria-label="Catégories" className="flex flex-wrap gap-2.5">
+            <div role="group" aria-label="Catégories" onWheel={wheelToHorizontal} className="-mx-4 flex shrink-0 gap-2.5 overflow-x-auto px-4 pb-1 sm:-mx-8 sm:px-8">
               {[ALL, FAVORITES, ...groups].map((g) => (
                 <button
                   key={g}
@@ -126,7 +129,7 @@ export default function Home({ me }: { me: Me }) {
                     setGroup(g);
                     setQuery('');
                   }}
-                  className={`h-[52px] rounded-full px-[22px] text-[17px] font-semibold ${
+                  className={`h-[52px] shrink-0 rounded-full px-[22px] text-[17px] font-semibold whitespace-nowrap ${
                     group === g && !q ? 'bg-accent text-white' : 'bg-chip text-soft'
                   }`}
                 >
@@ -145,7 +148,7 @@ export default function Home({ me }: { me: Me }) {
                     <a key={c.id} href={`#/chaine/${encodeURIComponent(c.id)}`} className="flex h-24 items-center gap-4 rounded-2xl bg-card px-5 text-[#F2F3F5]">
                       <ChannelLogo name={c.name} logo={c.logo} size={60} />
                       <span className="flex min-w-0 flex-col gap-1">
-                        <span className="truncate text-lg font-semibold">{c.name}</span>
+                        <span className="truncate text-lg font-semibold">{channelName(c.name)}</span>
                         <span className="truncate text-[15px] text-muted">{groupLabel(c.group, tags)}</span>
                       </span>
                     </a>
@@ -167,7 +170,7 @@ export default function Home({ me }: { me: Me }) {
                   >
                     <ChannelLogo name={c.name} logo={c.logo} size={56} />
                     <span className="flex min-w-0 flex-col gap-1">
-                      <span className="line-clamp-2 text-[17px] leading-snug font-semibold">{c.name}</span>
+                      <span className="line-clamp-2 text-[17px] leading-snug font-semibold">{channelName(c.name)}</span>
                       <span className="truncate text-[14px] text-muted">
                         {favorites.includes(c.id) ? '★ ' : ''}
                         {groupLabel(c.group, tags)}
@@ -182,9 +185,7 @@ export default function Home({ me }: { me: Me }) {
             </section>
           </>
         )}
-        <footer className="mt-auto text-[13px] text-muted">
-          Tesla IPTV {me.version} {me.role === 'admin' ? '· administrateur' : ''}
-        </footer>
+        {me.role === 'admin' && <footer className="mt-auto text-[13px] text-muted">Connecté en administrateur</footer>}
       </main>
     </div>
   );

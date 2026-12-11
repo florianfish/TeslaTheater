@@ -95,6 +95,17 @@ async function pipe(req: Request, res: Response, upstream: string, rewrite?: (ab
     const v = up.headers.get(h);
     if (v) res.set(h, v);
   }
+  // Films : beaucoup de fournisseurs servent leurs fichiers en application/octet-stream
+  const ext = (() => {
+    try {
+      return new URL(finalUrl).pathname.match(/\.(mp4|m4v|mkv|webm|mov)$/i)?.[1].toLowerCase();
+    } catch {
+      return undefined;
+    }
+  })();
+  if (ext && !/^video\//i.test(contentType ?? '')) {
+    res.set('Content-Type', ext === 'mkv' || ext === 'webm' ? 'video/webm' : 'video/mp4');
+  }
   if (!up.body) return res.end();
   Readable.fromWeb(up.body as never)
     .on('error', (e) => {

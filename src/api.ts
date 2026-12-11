@@ -65,6 +65,33 @@ export interface SourceInfo {
   totalCount: number;
   updatedAt: string | null;
   error: string | null;
+  movies: boolean;
+  movieCount: number;
+}
+
+export interface MovieSummary {
+  id: string;
+  name: string;
+  group: string;
+  poster: string;
+  year: string;
+  rating: string;
+}
+
+export interface MovieDetail extends MovieSummary {
+  plot?: string;
+  genre?: string;
+  duration?: string;
+  director?: string;
+  cast?: string;
+  backdrop?: string;
+}
+
+export interface MoviesPage {
+  source: SourceInfo | null;
+  groups: { name: string; count: number }[];
+  total: number;
+  movies: MovieSummary[];
 }
 
 export interface ChannelInfo {
@@ -80,6 +107,17 @@ export interface PreviewResult {
   kept: number;
   sample: string[];
   groups: { name: string; count: number; kept: boolean }[];
+  movies: { kept: number; total: number; error?: string } | null;
+}
+
+/** 5025 s → « 1:23:45 » */
+export function fmtTime(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
+  const s = Math.floor(seconds);
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const ss = String(s % 60).padStart(2, '0');
+  return h ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`;
 }
 
 export const fmtCount = (n: number) => n.toLocaleString('fr-FR');
@@ -96,10 +134,15 @@ export function relative(iso: string | null): string {
 
 export const daysUntil = (iso: string) => Math.max(0, Math.ceil((Date.parse(iso) - Date.now()) / 86_400_000));
 
+/** Nom affiché sans le préfixe répété du fournisseur (« VIP: FRANCE 2 » → « FRANCE 2 », « PRIME: CNN » → « CNN ») */
+export function channelName(name: string): string {
+  const m = name.match(/^\s*[A-Z0-9+]{2,8}\s*[:|]\s*(.+)$/);
+  return m && /\p{L}|\d/u.test(m[1]) ? m[1].trim() : name.trim();
+}
+
 /** Initiales d'une chaîne quand le logo manque (« Info Continu » → « IC ») */
 export function initials(name: string): string {
-  const clean = name
-    .normalize('NFKC')
+  const clean = channelName(name.normalize('NFKC'))
     .replace(/^[^\p{L}\p{N}]+/u, '')
     .replace(/^(VIP|FR|FRANCE|HD|FHD|UHD|4K)\s*[:|\-]\s*/i, '');
   const words = clean.split(/[\s|:._-]+/).filter((w) => w && !/^(RAW|HD|FHD|UHD|4K|SD)$/i.test(w));

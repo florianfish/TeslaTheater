@@ -1,12 +1,13 @@
 # 📺 Tesla IPTV
 
-Interface web pour regarder **tes propres chaînes TV IPTV** (playlist M3U ou compte Xtream Codes) dans le navigateur de la Tesla. Elle est privée : chaque appareil est jumelé par QR code puis protégé par un code PIN. Elle s'installe comme **add-on Home Assistant** (amd64 / aarch64, par exemple sur un Khadas ou un Raspberry Pi).
+Interface web pour regarder **tes propres chaînes TV et films IPTV** (playlist M3U ou compte Xtream Codes) dans le navigateur de la Tesla. Elle est privée : chaque appareil est jumelé par QR code puis protégé par un code PIN. Elle s'installe comme **add-on Home Assistant** (amd64 / aarch64, par exemple sur un Khadas ou un Raspberry Pi).
 
 ## Fonctionnalités
 
-- **Sources** : URL M3U ou compte Xtream Codes. Seules les **chaînes TV en direct** sont gardées (films et séries ignorés).
+- **Sources** : URL M3U ou compte Xtream Codes. **Chaînes TV en direct**, et **films (VOD)** si l'option est cochée. Les séries sont ignorées.
 - **Filtre par pays** à l'ajout : garde les groupes qui commencent par `FR`, `FRANCE` (modifiable : `BE`, `CH`…), avec un aperçu du nombre de chaînes et des groupes gardés avant d'enregistrer.
 - **Accueil pensé pour l'écran de la voiture** : grosses cibles tactiles, catégories, recherche, favoris, « Reprendre ».
+- **Films** : affiches par catégorie, recherche, fiche (résumé, genre, durée pour Xtream), lecture avec barre de position, −10 s / +30 s et **reprise** là où on s'était arrêté (mémorisée sur chaque appareil).
 - **Lecteur plein écran** : HLS (hls.js) et MPEG-TS (mpegts.js), chaîne précédente / suivante, zapping dans le groupe, piste audio, qualité.
 - **Accès privé** :
   - jumelage de chaque appareil par **QR code** validé depuis le téléphone (mot de passe administrateur), ou depuis la barre latérale de Home Assistant ;

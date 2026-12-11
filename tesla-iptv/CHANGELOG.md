@@ -6,6 +6,8 @@
 - Nouveau menu **Films** : affiches par catégorie, recherche, fiche du film (résumé, genre, durée pour Xtream).
 - Lecteur de films : barre de position, −10 s / +30 s, et reprise là où on s'était arrêté (mémorisée sur chaque appareil). Message si le format vidéo ou la piste audio (AC3/DTS) n'est pas lu par le navigateur.
 - Les fausses chaînes servant de titres (« #### FRANCE #### », « ★★ SPORT ★★ », « ## FR ## »…) sont masquées tout de suite, même dans les sources importées avant, sans avoir à les actualiser.
+- Catégories sur une seule ligne qui défile (au doigt, ou à la molette sur PC) au lieu de plusieurs lignes.
+- Noms des chaînes sans le préfixe répété du fournisseur (« VIP: FRANCE 2 » → « FRANCE 2 », « PRIME: CNN » → « CNN »).
 - Les sources sont actualisées une minute après le démarrage de l'add-on.
 
 ## 1.0.2

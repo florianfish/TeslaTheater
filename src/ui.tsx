@@ -84,3 +84,8 @@ export function Message({ tone = 'error', children }: { tone?: 'error' | 'info' 
     </p>
   );
 }
+
+/** Rangée défilante : la molette de la souris la fait défiler à l'horizontale (PC) */
+export const wheelToHorizontal = (e: React.WheelEvent<HTMLElement>) => {
+  if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) e.currentTarget.scrollLeft += e.deltaY;
+};

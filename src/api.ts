@@ -134,10 +134,15 @@ export function relative(iso: string | null): string {
 
 export const daysUntil = (iso: string) => Math.max(0, Math.ceil((Date.parse(iso) - Date.now()) / 86_400_000));
 
+/** Nom affiché sans le préfixe répété du fournisseur (« VIP: FRANCE 2 » → « FRANCE 2 », « PRIME: CNN » → « CNN ») */
+export function channelName(name: string): string {
+  const m = name.match(/^\s*[A-Z0-9+]{2,8}\s*[:|]\s*(.+)$/);
+  return m && /\p{L}|\d/u.test(m[1]) ? m[1].trim() : name.trim();
+}
+
 /** Initiales d'une chaîne quand le logo manque (« Info Continu » → « IC ») */
 export function initials(name: string): string {
-  const clean = name
-    .normalize('NFKC')
+  const clean = channelName(name.normalize('NFKC'))
     .replace(/^[^\p{L}\p{N}]+/u, '')
     .replace(/^(VIP|FR|FRANCE|HD|FHD|UHD|4K)\s*[:|\-]\s*/i, '');
   const words = clean.split(/[\s|:._-]+/).filter((w) => w && !/^(RAW|HD|FHD|UHD|4K|SD)$/i.test(w));

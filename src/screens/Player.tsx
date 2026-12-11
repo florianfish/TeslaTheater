@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Hls from 'hls.js';
 import { ChevronDown, ChevronLeft, ChevronUp, List, Maximize, Pause, Play, Star, Volume2 } from 'lucide-react';
-import { api, type ChannelInfo } from '../api';
+import { api, channelName, type ChannelInfo } from '../api';
 import { getFavorites, pushRecent, toggleFavorite } from '../favorites';
 import { ChannelLogo } from '../ui';
 import { groupLabel, useChannels } from '../useChannels';
@@ -254,7 +254,7 @@ export default function Player({ id }: { id: string }) {
           )}
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
             <span className="flex min-w-0 items-center gap-2">
-              <span className="truncate text-lg font-bold lg:text-2xl">{channel?.name ?? 'Chargement…'}</span>
+              <span className="truncate text-lg font-bold lg:text-2xl">{channel ? channelName(channel.name) : 'Chargement…'}</span>
               <span className="shrink-0 rounded-md bg-[#E03131] px-2 py-0.5 text-xs font-bold text-white lg:px-3 lg:py-1.5 lg:text-sm">
                 DIRECT
               </span>
@@ -294,7 +294,7 @@ export default function Player({ id }: { id: string }) {
                 onClick={() => window.innerWidth < 1024 && setShowList(false)}
                 className={`flex min-h-12 shrink-0 items-center gap-3 rounded-[14px] px-3 text-base font-semibold text-[#F2F3F5] lg:min-h-16 lg:text-[17px] ${c.id === id ? 'bg-accent' : ''}`}
               >
-                <span className="line-clamp-2">{c.name}</span>
+                <span className="line-clamp-2">{channelName(c.name)}</span>
               </a>
             ))}
           </aside>

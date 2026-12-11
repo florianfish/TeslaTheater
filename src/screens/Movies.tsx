@@ -3,7 +3,7 @@ import { Clapperboard, Search } from 'lucide-react';
 import { api, colorFor, fmtCount, type Me, type MovieSummary, type MoviesPage } from '../api';
 import { getResume } from '../resume';
 import { useClock } from '../useClock';
-import { Message } from '../ui';
+import { Message, wheelToHorizontal } from '../ui';
 import { groupLabel } from '../useChannels';
 import { Nav } from './Home';
 
@@ -126,7 +126,7 @@ export default function Movies({ me }: { me: Me }) {
 
         {allCount > 0 && (
           <>
-            <div role="group" aria-label="Catégories" className="-mx-4 flex shrink-0 gap-2.5 overflow-x-auto px-4 pb-1 sm:-mx-8 sm:px-8">
+            <div role="group" aria-label="Catégories" onWheel={wheelToHorizontal} className="-mx-4 flex shrink-0 gap-2.5 overflow-x-auto px-4 pb-1 sm:-mx-8 sm:px-8">
               {[{ name: '', label: 'Tous', count: allCount }, ...groups].map((g) => (
                 <button
                   key={g.name || '*'}

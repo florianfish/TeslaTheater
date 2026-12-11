@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react';
 import { Clapperboard, ChevronDown, ListVideo, Search, Settings, Star, Tv } from 'lucide-react';
-import { fmtCount, type ChannelInfo, type Me } from '../api';
+import { channelName, fmtCount, type ChannelInfo, type Me } from '../api';
 import { getFavorites, getRecent } from '../favorites';
 import { useClock } from '../useClock';
-import { ChannelLogo, Message } from '../ui';
+import { ChannelLogo, Message, wheelToHorizontal } from '../ui';
 import { groupLabel, useChannels } from '../useChannels';
 
 const ALL = 'Toutes';
@@ -117,7 +117,7 @@ export default function Home({ me }: { me: Me }) {
 
         {channels.length > 0 && (
           <>
-            <div role="group" aria-label="Catégories" className="flex flex-wrap gap-2.5">
+            <div role="group" aria-label="Catégories" onWheel={wheelToHorizontal} className="-mx-4 flex shrink-0 gap-2.5 overflow-x-auto px-4 pb-1 sm:-mx-8 sm:px-8">
               {[ALL, FAVORITES, ...groups].map((g) => (
                 <button
                   key={g}
@@ -127,7 +127,7 @@ export default function Home({ me }: { me: Me }) {
                     setGroup(g);
                     setQuery('');
                   }}
-                  className={`h-[52px] rounded-full px-[22px] text-[17px] font-semibold ${
+                  className={`h-[52px] shrink-0 rounded-full px-[22px] text-[17px] font-semibold whitespace-nowrap ${
                     group === g && !q ? 'bg-accent text-white' : 'bg-chip text-soft'
                   }`}
                 >
@@ -146,7 +146,7 @@ export default function Home({ me }: { me: Me }) {
                     <a key={c.id} href={`#/chaine/${encodeURIComponent(c.id)}`} className="flex h-24 items-center gap-4 rounded-2xl bg-card px-5 text-[#F2F3F5]">
                       <ChannelLogo name={c.name} logo={c.logo} size={60} />
                       <span className="flex min-w-0 flex-col gap-1">
-                        <span className="truncate text-lg font-semibold">{c.name}</span>
+                        <span className="truncate text-lg font-semibold">{channelName(c.name)}</span>
                         <span className="truncate text-[15px] text-muted">{groupLabel(c.group, tags)}</span>
                       </span>
                     </a>
@@ -168,7 +168,7 @@ export default function Home({ me }: { me: Me }) {
                   >
                     <ChannelLogo name={c.name} logo={c.logo} size={56} />
                     <span className="flex min-w-0 flex-col gap-1">
-                      <span className="line-clamp-2 text-[17px] leading-snug font-semibold">{c.name}</span>
+                      <span className="line-clamp-2 text-[17px] leading-snug font-semibold">{channelName(c.name)}</span>
                       <span className="truncate text-[14px] text-muted">
                         {favorites.includes(c.id) ? '★ ' : ''}
                         {groupLabel(c.group, tags)}

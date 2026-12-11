@@ -41,6 +41,7 @@ import {
   type SourceInput,
 } from './sources';
 import { isSeparator } from './playlist';
+import { versionIndex, versionLabel } from './versions';
 import { getChannels, getMovies, getSeries, load, pairings, type Movie, type Series } from './store';
 
 export interface AppOptions {
@@ -90,7 +91,7 @@ const publicMovie = (m: Movie) => ({ id: m.id, name: m.name, group: m.group, pos
 const publicSeries = (s: Series) => ({ id: s.id, name: s.name, group: s.group, poster: logoPath(s.poster), year: s.year, rating: s.rating });
 
 /** Page d'un catalogue (films ou séries) de la source active : catégories, recherche, pagination */
-function catalogPage<T extends { name: string; group: string }>(
+function catalogPage<T extends { id: string; name: string; group: string; year: string }>(
   req: Request,
   res: Response,
   get: (sourceId: string) => T[],
@@ -99,19 +100,39 @@ function catalogPage<T extends { name: string; group: string }>(
 ) {
   const source = load().sources.find((s) => s.active);
   if (!source) return res.json({ source: null, groups: [], total: 0, [key]: [] });
-  const all = get(source.id).filter((m) => !isSeparator(m.name));
-  const counts = new Map<string, number>();
-  for (const m of all) counts.set(m.group, (counts.get(m.group) ?? 0) + 1);
+  const catalog = get(source.id);
+  // Films : une seule affiche par film, quelle que soit le nombre de versions (4K, VOSTFR…)
+  const index = key === 'movies' ? versionIndex(catalog) : null;
+  const versionKeyOf = (m: T) => index?.keyOf.get(m.id) ?? m.id;
+  const firstOnly = (items: T[]) => {
+    if (!index) return items;
+    const seen = new Set<string>();
+    return items.filter((m) => {
+      const k = versionKeyOf(m);
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
+  };
+  const all = catalog.filter((m) => !isSeparator(m.name));
+  const counts = new Map<string, Set<string>>();
+  for (const m of all) {
+    if (!counts.has(m.group)) counts.set(m.group, new Set());
+    counts.get(m.group)!.add(versionKeyOf(m));
+  }
   const group = str(req.query.group, 200);
   const q = fold(str(req.query.q, 100).trim());
-  const list = all.filter((m) => (q ? fold(m.name).includes(q) : !group || m.group === group));
+  const list = firstOnly(all.filter((m) => (q ? fold(m.name).includes(q) : !group || m.group === group)));
   const offset = Math.max(0, Number(req.query.offset) || 0);
   const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 60));
   res.json({
     source: publicSource(source),
-    groups: [...counts.entries()].map(([name, count]) => ({ name, count })),
+    groups: [...counts.entries()].map(([name, keys]) => ({ name, count: keys.size })),
     total: list.length,
-    [key]: list.slice(offset, offset + limit).map(view),
+    [key]: list.slice(offset, offset + limit).map((m) => {
+      const versions = index?.groups.get(versionKeyOf(m))?.length ?? 1;
+      return versions > 1 ? { ...view(m), versions } : view(m);
+    }),
   });
 }
 
@@ -265,8 +286,20 @@ export function createApp(options: AppOptions = {}) {
     if (!found) return res.status(404).json({ error: 'Film introuvable' });
     const full = await movieInfo(found.source, found.movie);
     const { media: _media, ...info } = full ?? {};
+    // Autres versions du même film (4K, VOSTFR…), dans l'ordre du catalogue
+    const catalog = getMovies(found.source.id);
+    const index = versionIndex(catalog);
+    const ids = index.groups.get(index.keyOf.get(found.movie.id) ?? '') ?? [found.movie.id];
+    const versions =
+      ids.length > 1
+        ? ids
+            .map((vid) => catalog.find((m) => m.id === vid))
+            .filter((m): m is Movie => Boolean(m))
+            .map((m) => ({ id: m.id, name: m.name, group: m.group, label: versionLabel(m.name, m.group) }))
+        : [];
     res.json({
       ...publicMovie(found.movie),
+      versions,
       ...(full ? { ...info, backdrop: logoPath(full.backdrop), poster: logoPath(full.poster) || logoPath(found.movie.poster) } : {}),
     });
   });

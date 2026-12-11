@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
-import { Play, RotateCcw } from 'lucide-react';
-import { api, fmtTime, type MovieDetail as Detail } from '../api';
+import { ChevronRight, Play, RotateCcw } from 'lucide-react';
+import { api, fmtTime, type MovieDetail as Detail, type MovieVersion } from '../api';
 import { isFavItem, toggleFavItem } from '../favorites';
 import { resumeOf } from '../resume';
 import { BackButton, FavoriteButton, Message } from '../ui';
-import { MediaFacts, useMedia } from '../media';
+import { MediaFacts, mediaSummary, useMedia } from '../media';
 import { Poster } from './Movies';
 
 export default function MovieDetail({ id }: { id: string }) {
@@ -58,6 +58,7 @@ export default function MovieDetail({ id }: { id: string }) {
                 <FavoriteButton on={favorite} onToggle={() => setFavorite(toggleFavItem('movie', { id, name: movie.name, poster: movie.poster, year: movie.year }))} />
               </div>
               <MediaFacts media={media} loading={loading} />
+              {movie.versions && movie.versions.length > 1 && <Versions versions={movie.versions} current={id} />}
               {movie.plot && <p className="m-0 text-[18px] leading-relaxed text-[#D5D8DE]">{movie.plot}</p>}
               {movie.director && <p className="m-0 text-base text-muted">Réalisation : {movie.director}</p>}
               {movie.cast && <p className="m-0 text-base text-muted">Avec : {movie.cast}</p>}
@@ -66,5 +67,41 @@ export default function MovieDetail({ id }: { id: string }) {
         )}
       </div>
     </main>
+  );
+}
+
+/** Versions du même film chez le fournisseur (4K, VOSTFR…), avec leur format, analysées une à une */
+function Versions({ versions, current }: { versions: MovieVersion[]; current: string }) {
+  return (
+    <section aria-labelledby="versions" className="flex flex-col gap-2">
+      <h2 id="versions" className="m-0 text-[14px] font-semibold tracking-wide text-muted uppercase">
+        Versions ({versions.length})
+      </h2>
+      <ul className="m-0 flex list-none flex-col gap-2 p-0">
+        {versions.map((v, i) => (
+          <VersionRow key={v.id} v={v} n={i + 1} current={v.id === current} />
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function VersionRow({ v, n, current }: { v: MovieVersion; n: number; current: boolean }) {
+  const { media, loading } = useMedia(`api/movies/${encodeURIComponent(v.id)}/media`);
+  const summary = loading ? 'Analyse du fichier…' : mediaSummary(media);
+  return (
+    <li>
+      <a
+        href={`#/film/${encodeURIComponent(v.id)}`}
+        aria-current={current ? 'true' : undefined}
+        className={`flex min-h-16 items-center gap-4 rounded-2xl px-4 py-3 text-[#F2F3F5] ${current ? 'bg-line ring-2 ring-accent' : 'bg-card active:bg-line'}`}
+      >
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="text-[17px] font-semibold">{v.label || `Version ${n}`}</span>
+          <span className="truncate text-[14px] text-muted">{[summary, v.group].filter(Boolean).join(' · ')}</span>
+        </span>
+        {current ? <span className="shrink-0 text-[14px] font-semibold text-soft">Choisie</span> : <ChevronRight size={22} className="shrink-0 text-muted" aria-hidden="true" />}
+      </a>
+    </li>
   );
 }

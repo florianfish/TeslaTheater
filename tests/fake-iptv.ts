@@ -81,6 +81,7 @@ export async function startFakeIptv() {
           { stream_id: 22, name: '##### NOUVEAUTÉS #####', category_id: '30', container_extension: 'mp4' },
           { stream_id: 23, name: 'Le Grand Voyage', category_id: '30', container_extension: 'mkv', year: '2019', rating: 0 },
           { stream_id: 24, name: 'English Movie', category_id: '31', container_extension: 'mp4' },
+          { stream_id: 25, name: 'Été Indien 4K VOSTFR (2021)', category_id: '30', container_extension: 'mkv' },
         ]));
       }
       if (action === 'get_series_categories') {

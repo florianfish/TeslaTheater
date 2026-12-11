@@ -4,6 +4,7 @@
 
 - Lecteur de films et d'épisodes : **choix de la piste audio** (VF / VO…) quand le fichier en a plusieurs. La piste choisie est convertie par le serveur, à la même position. La fiche liste toutes les pistes, avec leur nom (« VFF », « VO »…).
 - **Sous-titres intégrés** (SRT, ASS, WebVTT d'un MKV) : bouton « Sous-titres » dans le lecteur, texte agrandi pour l'écran de la voiture. Ils sont sortis par la même conversion que le son (une seule connexion chez le fournisseur). Les sous-titres en image (PGS, VobSub) ne sont pas pris en charge.
+- Chaînes en direct : mode **Audio seul** (bouton dans le lecteur). Le serveur ne garde que le son (AAC, environ 0,13 Mbit/s au lieu de 3 à 8) et aucune image n'est affichée : écoute d'une chaîne d'info comme une radio, y compris en roulant. Le mode reste actif en zappant ; chaîne précédente / suivante aussi depuis les commandes multimédia.
 - Conversion du son : la position affichée, la reprise et les sauts sont maintenant exacts (la conversion démarre sur une image clé, qui pouvait être quelques secondes avant la position demandée).
 
 ## 1.4.0

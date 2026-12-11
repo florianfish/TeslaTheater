@@ -22,7 +22,7 @@ import {
 import { config, MAX_PIN_ATTEMPTS } from './config';
 import { decrypt } from './crypto';
 import { handleLogo, handleStream, logoPath, playPath, streamToken } from './proxy';
-import { handleSubtitles, handleTranscode, handleTranscodeStart, mediaView } from './media';
+import { handleAudio, handleSubtitles, handleTranscode, handleTranscodeStart, hasFfmpeg, mediaView } from './media';
 import {
   activate,
   addSource,
@@ -253,7 +253,8 @@ export function createApp(options: AppOptions = {}) {
     const channel = source && getChannels(source.id).find((c) => c.id === id);
     const url = channel && decrypt(channel.url);
     if (!channel || !url) return res.status(404).json({ error: 'Chaîne introuvable' });
-    res.json(playInfo(req, url, 'auto'));
+    // audioOnly : le serveur sait ne garder que le son (ffmpeg présent)
+    res.json({ ...playInfo(req, url, 'auto'), audioOnly: hasFfmpeg() });
   });
 
   // --- Films ---
@@ -329,6 +330,7 @@ export function createApp(options: AppOptions = {}) {
   app.get('/transcode/:token/:ref', handleTranscode);
   app.get('/transcode/:token/:ref/start', handleTranscodeStart);
   app.get('/subtitles/:token/:sid', handleSubtitles);
+  app.get('/audio/:token/:ref', handleAudio);
   app.get('/logo/:ref', requireViewer, handleLogo);
 
   // --- Sources ---

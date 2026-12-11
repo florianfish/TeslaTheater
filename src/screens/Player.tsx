@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Hls from 'hls.js';
-import { ChevronDown, ChevronLeft, ChevronUp, List, Maximize, Pause, Play, Star, Volume2 } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronUp, List, Maximize, Pause, Play, Radio, Star, Tv, Volume2 } from 'lucide-react';
 import { api, channelName, type ChannelInfo } from '../api';
 import { backTarget, getFavorites, pushRecent, toggleFavorite } from '../favorites';
 import { getQualities, qualityOf } from '../quality';
@@ -14,7 +14,12 @@ interface PlayInfo {
   kind: 'hls' | 'mpegts' | 'auto';
   /** Adresse du fournisseur (option lecture directe) */
   direct?: string;
+  /** Le serveur sait ne garder que le son (ffmpeg) */
+  audioOnly?: boolean;
 }
+
+// Mode audio seul gardé pendant le zapping (onglet en cours)
+const AUDIO_ONLY_KEY = 'tiptv:audio-only';
 
 type Stop = () => void;
 
@@ -104,6 +109,11 @@ export default function Player({ id }: { id: string }) {
   const [via, setVia] = useState<Via | null>(null);
   const played = useRef(false);
   const mbps = useBitrate(videoRef);
+  // Audio seul : le serveur ne garde que le son, aucune image n'est lue ni affichée
+  const [audioOnly, setAudioOnly] = useState(() => sessionStorage.getItem(AUDIO_ONLY_KEY) === '1');
+  const [canAudio, setCanAudio] = useState(false);
+  const audioOnlyRef = useRef(audioOnly);
+  audioOnlyRef.current = audioOnly;
 
   const tags = data?.source?.tags ?? [];
   const channel = data?.channels.find((c) => c.id === id);
@@ -119,7 +129,7 @@ export default function Player({ id }: { id: string }) {
   const showOverlay = useCallback(() => {
     setOverlay(true);
     clearTimeout(hideTimer.current);
-    hideTimer.current = setTimeout(() => setOverlay(false), 6000);
+    hideTimer.current = setTimeout(() => !audioOnlyRef.current && setOverlay(false), 6000);
   }, []);
 
   useEffect(() => {
@@ -145,8 +155,20 @@ export default function Player({ id }: { id: string }) {
       });
 
     api<PlayInfo>(`api/channels/${encodeURIComponent(id)}/play`)
-      .then(({ url, kind, direct }) => {
+      .then(({ url, kind, direct, audioOnly: audioAvailable }) => {
         if (cancelled) return;
+        setCanAudio(Boolean(audioAvailable));
+        if (audioOnly && audioAvailable) {
+          // Son seul, toujours par le serveur (AAC)
+          setVia('relay');
+          video.src = url.replace(/^stream\//, 'audio/');
+          stop = () => {
+            video.removeAttribute('src');
+            video.load();
+          };
+          play();
+          return;
+        }
         // src : adresse directe (si l'option est activée et l'hôte pas déjà en échec), sinon le relais
         const start = async (src: string, isDirect: boolean) => {
           stop();
@@ -202,7 +224,26 @@ export default function Player({ id }: { id: string }) {
       clearTimeout(watchdog);
       stop();
     };
-  }, [id, showOverlay]);
+  }, [id, showOverlay, audioOnly]);
+
+  // Commandes du véhicule / du système (piste précédente / suivante = chaîne précédente / suivante)
+  useEffect(() => {
+    if (!('mediaSession' in navigator) || !channel) return;
+    navigator.mediaSession.metadata = new MediaMetadata({ title: channelName(channel.name), artist: audioOnly ? 'Audio seul' : 'En direct' });
+    navigator.mediaSession.setActionHandler('previoustrack', index > 0 ? () => go(siblings[index - 1]) : null);
+    navigator.mediaSession.setActionHandler('nexttrack', index >= 0 && index < siblings.length - 1 ? () => go(siblings[index + 1]) : null);
+    return () => {
+      navigator.mediaSession.setActionHandler('previoustrack', null);
+      navigator.mediaSession.setActionHandler('nexttrack', null);
+    };
+  });
+
+  const toggleAudioOnly = () => {
+    const next = !audioOnly;
+    sessionStorage.setItem(AUDIO_ONLY_KEY, next ? '1' : '');
+    setAudioOnly(next);
+    showOverlay();
+  };
 
   // Toutes les secondes : message de coupure seulement si la vidéo ne progresse plus depuis 4 s
   useEffect(() => {
@@ -251,7 +292,7 @@ export default function Player({ id }: { id: string }) {
     >
       <video
         ref={videoRef}
-        className="absolute inset-0 h-full w-full object-contain"
+        className={`absolute inset-0 h-full w-full object-contain ${audioOnly ? 'invisible' : ''}`}
         playsInline
         autoPlay
         onPlay={() => setPaused(false)}
@@ -265,6 +306,19 @@ export default function Player({ id }: { id: string }) {
           played.current = true;
         }}
       />
+
+      {audioOnly && (
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-5 bg-gradient-to-b from-[#16181D] to-black px-6 text-center">
+          {channel && <ChannelLogo name={channel.name} logo={channel.logo} size={128} />}
+          <span className="text-[26px] font-bold lg:text-[32px]">{channel ? channelName(channel.name) : ''}</span>
+          <span className="flex items-center gap-2 text-lg text-soft">
+            <Radio size={22} aria-hidden="true" /> Audio seul : l’image n’est ni reçue ni affichée
+          </span>
+          <button type="button" onClick={toggleAudioOnly} className="flex h-16 items-center gap-3 rounded-2xl bg-line px-7 text-lg font-semibold text-[#F2F3F5]">
+            <Tv size={24} aria-hidden="true" /> Revenir à la vidéo
+          </button>
+        </div>
+      )}
 
       {error && (
         <p role="alert" className="absolute top-1/2 left-1/2 m-0 max-w-[90%] -translate-x-1/2 -translate-y-1/2 rounded-2xl bg-black/80 px-5 py-3 text-center text-base lg:text-lg">
@@ -285,7 +339,7 @@ export default function Player({ id }: { id: string }) {
         </button>
       )}
 
-      <div className={`transition-opacity duration-300 ${overlay ? 'opacity-100' : 'pointer-events-none opacity-0'}`}>
+      <div className={`transition-opacity duration-300 ${overlay || audioOnly ? 'opacity-100' : 'pointer-events-none opacity-0'}`}>
         {/* Barre du haut : compacte sur téléphone, large sur l'écran Tesla */}
         <div className="absolute inset-x-0 top-0 flex h-[72px] items-center gap-3 bg-gradient-to-b from-black/80 to-black/40 px-3 lg:h-[120px] lg:gap-4 lg:px-7">
           <a href={backTarget()} aria-label="Retour" className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full lg:h-16 lg:w-16 ${glass}`}>
@@ -367,6 +421,17 @@ export default function Player({ id }: { id: string }) {
             <span className="hidden lg:inline">Chaîne suiv.</span> <ChevronDown aria-hidden="true" />
           </button>
           <div className="hidden flex-1 lg:block" />
+          {canAudio && (
+            <button
+              type="button"
+              aria-label={audioOnly ? 'Revenir à la vidéo' : 'Audio seul'}
+              aria-pressed={audioOnly}
+              onClick={toggleAudioOnly}
+              className={`flex h-14 min-w-14 items-center justify-center gap-2.5 rounded-[18px] px-3 text-[17px] font-semibold lg:h-[72px] lg:px-5 ${audioOnly ? 'bg-accent text-white' : glass}`}
+            >
+              <Radio size={24} aria-hidden="true" /> <span className="hidden lg:inline">Audio seul</span>
+            </button>
+          )}
           {audioTracks.length > 1 && (
             <button type="button" onClick={() => { cycleAudio(); setTick((t) => t + 1); }} className={`hidden h-[72px] rounded-[18px] px-5 text-[17px] font-semibold sm:block ${glass}`}>
               Audio : {audioLabel}

@@ -183,8 +183,6 @@ export function handleTranscode(req: Request, res: Response) {
   const sid = String(req.query.sid ?? '');
   const sub = req.query.s !== undefined && SID.test(sid) ? Math.max(0, Math.min(Math.floor(Number(req.query.s) || 0), 31)) : null;
 
-  // Peu de conversions en même temps : la plus ancienne cède sa place
-  while (jobs.length >= MAX_JOBS) jobs.shift()?.kill('SIGKILL');
   const args = [
     '-nostdin', '-hide_banner', '-loglevel', 'error',
     ...INPUT_ARGS,
@@ -199,8 +197,7 @@ export function handleTranscode(req: Request, res: Response) {
     'pipe:1',
     ...(sub !== null ? ['-map', `0:s:${sub}?`, '-c:s', 'webvtt', '-f', 'webvtt', '-flush_packets', '1', 'pipe:3'] : []),
   ];
-  const p = spawn('ffmpeg', args, { stdio: ['ignore', 'pipe', 'pipe', sub !== null ? 'pipe' : 'ignore'] });
-  jobs.push(p);
+  const p = runFfmpeg(res, upstream, args, 'video/mp4', 'Conversion du son', sub !== null);
   if (sub !== null) {
     while (subtitles.size >= 20) subtitles.delete(subtitles.keys().next().value!);
     const entry = { text: '', done: false, at: Date.now() };
@@ -214,6 +211,16 @@ export function handleTranscode(req: Request, res: Response) {
       entry.done = true;
     });
   }
+}
+
+/**
+ * Lance ffmpeg (sans shell) et envoie sa sortie : la plus ancienne conversion cède sa place au-delà
+ * de MAX_JOBS, ffmpeg est arrêté quand le lecteur ferme la requête. Journal : hôte seulement.
+ */
+function runFfmpeg(res: Response, upstream: string, args: string[], contentType: string, label: string, fd3 = false): ChildProcess {
+  while (jobs.length >= MAX_JOBS) jobs.shift()?.kill('SIGKILL');
+  const p = spawn('ffmpeg', args, { stdio: ['ignore', 'pipe', 'pipe', fd3 ? 'pipe' : 'ignore'] });
+  jobs.push(p);
   let err = '';
   p.stderr!.on('data', (d) => {
     if (err.length < 2000) err += d;
@@ -236,11 +243,34 @@ export function handleTranscode(req: Request, res: Response) {
       /* URL illisible */
     }
     // Hôte seulement : l'URL du fournisseur contient les identifiants
-    console.warn(`Conversion du son : échec pour ${host} (${err.replace(/https?:\/\/\S+/g, '<url>').trim().slice(0, 200)})`);
+    console.warn(`${label} : échec pour ${host} (${err.replace(/https?:\/\/\S+/g, '<url>').trim().slice(0, 200)})`);
     if (!res.headersSent) res.status(502).json({ error: 'Conversion impossible' });
     else res.end();
   });
   res.on('close', () => p.kill('SIGKILL'));
-  p.stdout!.once('data', () => res.status(200).set({ 'Content-Type': 'video/mp4', 'Cache-Control': 'no-store' }));
+  p.stdout!.once('data', () => res.status(200).set({ 'Content-Type': contentType, 'Cache-Control': 'no-store' }));
   p.stdout!.pipe(res, { end: false });
+  return p;
+}
+
+/**
+ * /audio/<jeton>/<ref> : chaîne en direct, son seul (AAC 128 kbit/s, ADTS) ; l'image n'est ni lue ni
+ * envoyée, d'où un débit bien plus faible. Écoute possible en roulant (aucune vidéo affichée).
+ */
+export function handleAudio(req: Request, res: Response) {
+  if (!tokenValid(String(req.params.token))) return res.status(403).json({ error: 'Lien de lecture expiré' });
+  const upstream = decrypt(String(req.params.ref));
+  if (!upstream || !/^https?:\/\//i.test(upstream)) return res.status(400).json({ error: 'Lien invalide' });
+  if (!hasFfmpeg()) return res.status(501).json({ error: 'Audio seul indisponible (ffmpeg absent)' });
+  const args = [
+    '-nostdin', '-hide_banner', '-loglevel', 'error',
+    ...INPUT_ARGS,
+    '-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_delay_max', '10',
+    '-i', upstream,
+    '-vn', '-sn', '-dn', '-map', '0:a:0',
+    '-c:a', 'aac', '-ac', '2', '-b:a', '128k',
+    '-f', 'adts', '-flush_packets', '1',
+    'pipe:1',
+  ];
+  runFfmpeg(res, upstream, args, 'audio/aac', 'Audio seul');
 }

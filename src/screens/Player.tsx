@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Hls from 'hls.js';
 import { ChevronDown, ChevronLeft, ChevronUp, List, Maximize, Pause, Play, Star, Volume2 } from 'lucide-react';
 import { api, channelName, type ChannelInfo } from '../api';
-import { getFavorites, pushRecent, toggleFavorite } from '../favorites';
+import { backTarget, getFavorites, pushRecent, toggleFavorite } from '../favorites';
+import { getQualities, qualityOf } from '../quality';
 import { ChannelLogo } from '../ui';
 import { groupLabel, useChannels } from '../useChannels';
 
@@ -92,7 +93,9 @@ export default function Player({ id }: { id: string }) {
   const channel = data?.channels.find((c) => c.id === id);
   const siblings = useMemo(() => {
     if (!data || !channel) return [];
-    return data.channels.filter((c) => c.group === channel.group);
+    // Zapping dans le groupe, avec les qualités choisies (la chaîne en cours reste toujours dans la liste)
+    const qualities = getQualities();
+    return data.channels.filter((c) => c.group === channel.group && (c.id === channel.id || qualities.includes(qualityOf(c.name, c.group))));
   }, [data, channel]);
   const index = siblings.findIndex((c) => c.id === id);
   const go = (c?: ChannelInfo) => c && (window.location.hash = `/chaine/${encodeURIComponent(c.id)}`);
@@ -244,7 +247,7 @@ export default function Player({ id }: { id: string }) {
       <div className={`transition-opacity duration-300 ${overlay ? 'opacity-100' : 'pointer-events-none opacity-0'}`}>
         {/* Barre du haut : compacte sur téléphone, large sur l'écran Tesla */}
         <div className="absolute inset-x-0 top-0 flex h-[72px] items-center gap-3 bg-gradient-to-b from-black/80 to-black/40 px-3 lg:h-[120px] lg:gap-4 lg:px-7">
-          <a href="#/" aria-label="Retour aux chaînes" className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full lg:h-16 lg:w-16 ${glass}`}>
+          <a href={backTarget()} aria-label="Retour" className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full lg:h-16 lg:w-16 ${glass}`}>
             <ChevronLeft size={28} aria-hidden="true" />
           </a>
           {channel && (

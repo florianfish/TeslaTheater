@@ -1,5 +1,5 @@
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
-import { ChevronLeft } from 'lucide-react';
+import { ChevronLeft, Star } from 'lucide-react';
 import { colorFor, initials } from './api';
 
 export function BackButton({ to = '/', label = 'Retour' }: { to?: string; label?: string }) {
@@ -89,3 +89,18 @@ export function Message({ tone = 'error', children }: { tone?: 'error' | 'info' 
 export const wheelToHorizontal = (e: React.WheelEvent<HTMLElement>) => {
   if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) e.currentTarget.scrollLeft += e.deltaY;
 };
+
+/** Bouton favori (étoile) des fiches film et série */
+export function FavoriteButton({ on, onToggle }: { on: boolean; onToggle: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={on}
+      onClick={onToggle}
+      className="flex h-16 items-center gap-3 rounded-2xl bg-line px-6 text-lg font-semibold text-[#F2F3F5]"
+    >
+      <Star size={24} fill={on ? '#FFD43B' : 'none'} color={on ? '#FFD43B' : 'currentColor'} aria-hidden="true" />
+      {on ? 'Dans les favoris' : 'Favori'}
+    </button>
+  );
+}

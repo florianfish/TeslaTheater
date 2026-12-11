@@ -136,10 +136,62 @@ export interface RawMovie extends RawChannel {
   vodId?: number;
 }
 
-/** Films gardés : même filtre par groupe que les chaînes, titres décoratifs exclus */
-export function filterMovies(movies: RawMovie[], tags: string[]) {
-  const all = movies.filter((m) => !isSeparator(m.name));
+/** Films ou séries gardés : même filtre par groupe que les chaînes, titres décoratifs exclus */
+export function filterMovies<T extends { name: string; group: string }>(items: T[], tags: string[]) {
+  const all = items.filter((m) => !isSeparator(m.name));
   return { kept: all.filter((m) => matchesTags(m.group, tags)), total: all.length };
+}
+
+// --- Séries ---
+
+export interface RawEpisode {
+  season: number;
+  episode: number;
+  title: string;
+  url: string;
+}
+
+export interface RawSeries {
+  name: string;
+  group: string;
+  logo: string;
+  year: string;
+  rating: string;
+  /** Identifiant Xtream (épisodes lus à la demande via get_series_info) */
+  seriesId?: number;
+  /** Épisodes connus d'avance (playlist M3U) */
+  episodes?: RawEpisode[];
+}
+
+export const isSeriesUrl = (url: string) => {
+  try {
+    return /\/series\//i.test(new URL(url).pathname);
+  } catch {
+    return /\/series\//i.test(url);
+  }
+};
+
+/** « Le Bureau S02 E05 », « Le Bureau - S2E5 - Titre » → série, saison, épisode, titre */
+export function parseEpisodeName(name: string) {
+  const m = name.match(/^(.*?)[\s._\-–|]*S(\d{1,2})[\s._-]*E(\d{1,3})\b[\s._\-–:|]*(.*)$/i);
+  if (!m || !m[1].trim()) return null;
+  return { show: m[1].trim(), season: Number(m[2]), episode: Number(m[3]), title: m[4].trim() };
+}
+
+/** Séries d'une playlist M3U : épisodes regroupés par nom de série */
+export function m3uSeries(channels: RawChannel[]): RawSeries[] {
+  const shows = new Map<string, RawSeries>();
+  for (const c of channels) {
+    if (!isSeriesUrl(c.url)) continue;
+    const ep = parseEpisodeName(c.name) ?? { show: c.name.trim(), season: 1, episode: 0, title: '' };
+    const { title: show, year } = splitYear(ep.show);
+    const key = `${c.group}\u0000${show.toLowerCase()}`;
+    let s = shows.get(key);
+    if (!s) shows.set(key, (s = { name: show, group: c.group, logo: c.logo, year, rating: '', episodes: [] }));
+    s.episodes!.push({ season: ep.season, episode: ep.episode, title: ep.title, url: c.url });
+  }
+  for (const s of shows.values()) s.episodes!.sort((a, b) => a.season - b.season || a.episode - b.episode);
+  return [...shows.values()];
 }
 
 /** Films d'une playlist M3U (m3u_plus contient souvent tout le catalogue VOD) */
@@ -229,6 +281,38 @@ export function xtreamMovies(a: XtreamAccess, categories: XtreamCategory[], vods
       vodId: v.stream_id,
     };
   });
+}
+
+interface XtreamSeriesItem {
+  series_id: number;
+  name: string;
+  cover?: string;
+  category_id: string | number | null;
+  rating?: string | number;
+  releaseDate?: string;
+  release_date?: string;
+  year?: string | number;
+}
+
+export function xtreamSeries(categories: XtreamCategory[], list: XtreamSeriesItem[]): RawSeries[] {
+  const names = new Map(categories.map((c) => [String(c.category_id), c.category_name]));
+  return list.map((v) => {
+    const { title, year } = splitYear(v.name?.trim() || `Série ${v.series_id}`);
+    const rating = Number(v.rating);
+    return {
+      name: title,
+      year: String(v.year ?? v.releaseDate ?? v.release_date ?? '').match(/\d{4}/)?.[0] ?? year,
+      rating: rating > 0 ? rating.toFixed(1).replace('.0', '') : '',
+      group: names.get(String(v.category_id)) ?? '',
+      logo: v.cover || '',
+      seriesId: v.series_id,
+    };
+  });
+}
+
+export function xtreamEpisodeUrl(a: XtreamAccess, id: number | string, ext = 'mp4'): string {
+  const e = /^[a-z0-9]{2,5}$/i.test(ext) ? ext : 'mp4';
+  return `${xtreamBase(a.server)}/series/${encodeURIComponent(a.username)}/${encodeURIComponent(a.password)}/${encodeURIComponent(String(id))}.${e}`;
 }
 
 // --- HLS ---

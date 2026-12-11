@@ -7,6 +7,11 @@ export interface ResumeEntry {
   t: number;
   d: number;
   at: number;
+  /** Page à rouvrir (épisode : #/serie/…/…) ; film : sa fiche */
+  href?: string;
+  /** Épisode : id de la série, et « S1 · E2 — Titre » */
+  series?: string;
+  label?: string;
 }
 
 const KEY = 'tiptv:resume';

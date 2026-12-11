@@ -1,5 +1,12 @@
 # Changelog
 
+## À venir
+
+- L'application s'ouvre sur **Favoris** : chaînes, films et séries favoris, et « Reprendre ». Les films et séries se mettent en favori depuis leur fiche.
+- **Séries** (M3U et Xtream) : option par source, catalogue, fiche avec saisons et épisodes, reprise au dernier épisode vu, épisode suivant enchaîné.
+- Live TV : filtre de **qualité** (HD par défaut ; 4K et RAW à activer), gardé sur chaque appareil. Le zapping suit le même filtre.
+- Téléphone : barre du bas à 6 entrées sans texte coupé.
+
 ## 1.1.0
 
 - **Films (VOD)** : option « Importer aussi les films » sur chaque source (M3U ou Xtream), même filtre par pays que les chaînes.

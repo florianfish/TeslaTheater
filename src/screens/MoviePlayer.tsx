@@ -9,10 +9,48 @@ interface PlayInfo {
   kind: 'file' | 'hls' | 'mpegts';
 }
 
+export interface VodMeta {
+  name: string;
+  poster: string;
+  /** Ligne sous le titre (« S1 · E2 — Titre ») */
+  subtitle?: string;
+  /** Lien de la page à rouvrir depuis « Reprendre » */
+  href?: string;
+  /** Série de l'épisode (rangée « Reprendre » des séries) */
+  series?: string;
+}
+
+/** Film : fiche lue pour le titre et l'affiche */
 export default function MoviePlayer({ id, start }: { id: string; start: number }) {
+  const [meta, setMeta] = useState<VodMeta | null>(null);
+  useEffect(() => {
+    api<MovieDetail>(`api/movies/${encodeURIComponent(id)}`)
+      .then((m) => setMeta({ name: m.name, poster: m.poster, href: `#/film/${encodeURIComponent(id)}` }))
+      .catch(() => {});
+  }, [id]);
+  return <VodPlayer resumeId={id} playApi={`api/movies/${encodeURIComponent(id)}/play`} back={`#/film/${encodeURIComponent(id)}`} meta={meta} start={start} />;
+}
+
+/** Lecteur de fichiers (films, épisodes) : barre de position, sauts, reprise */
+export function VodPlayer({
+  resumeId,
+  playApi,
+  back,
+  meta,
+  start,
+  next,
+}: {
+  resumeId: string;
+  playApi: string;
+  back: string;
+  meta: VodMeta | null;
+  start: number;
+  /** Épisode suivant, lancé à la fin */
+  next?: string;
+}) {
+  const id = resumeId;
   const videoRef = useRef<HTMLVideoElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
-  const [movie, setMovie] = useState<MovieDetail | null>(null);
   const [error, setError] = useState('');
   const [paused, setPaused] = useState(true);
   const [waiting, setWaiting] = useState(true);
@@ -21,8 +59,8 @@ export default function MoviePlayer({ id, start }: { id: string; start: number }
   const [overlay, setOverlay] = useState(true);
   const [noSound, setNoSound] = useState(false);
   const hideTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const movieRef = useRef<MovieDetail | null>(null);
-  const back = `#/film/${encodeURIComponent(id)}`;
+  const movieRef = useRef<VodMeta | null>(meta);
+  movieRef.current = meta;
 
   const showOverlay = useCallback(() => {
     setOverlay(true);
@@ -34,21 +72,14 @@ export default function MoviePlayer({ id, start }: { id: string; start: number }
     const v = videoRef.current;
     const m = movieRef.current;
     if (!v || !m || !v.duration || !Number.isFinite(v.duration)) return;
-    saveResume({ id, name: m.name, poster: m.poster, t: v.currentTime, d: v.duration });
+    saveResume({ id, name: m.name, poster: m.poster, href: m.href, series: m.series, label: m.subtitle, t: v.currentTime, d: v.duration });
   }, [id]);
 
   useEffect(() => {
     const video = videoRef.current!;
     let stop = () => {};
     let cancelled = false;
-    api<MovieDetail>(`api/movies/${encodeURIComponent(id)}`)
-      .then((m) => {
-        movieRef.current = m;
-        setMovie(m);
-      })
-      .catch(() => {});
-
-    api<PlayInfo>(`api/movies/${encodeURIComponent(id)}/play`)
+    api<PlayInfo>(playApi)
       .then(async ({ url, kind }) => {
         if (cancelled) return;
         if (kind === 'hls' && Hls.isSupported()) {
@@ -84,7 +115,7 @@ export default function MoviePlayer({ id, start }: { id: string; start: number }
       window.removeEventListener('pagehide', remember);
       stop();
     };
-  }, [id, start, remember]);
+  }, [id, playApi, start, remember]);
 
   // Pistes audio AC3 / DTS : la vidéo défile mais le navigateur ne décode pas le son
   useEffect(() => {
@@ -146,10 +177,10 @@ export default function MoviePlayer({ id, start }: { id: string; start: number }
         onCanPlay={() => setWaiting(false)}
         onEnded={() => {
           remember();
-          window.location.hash = back.slice(1);
+          window.location.hash = (next ?? back).slice(1);
         }}
         onError={() =>
-          setError('Ce film n’est pas lisible par le navigateur (format vidéo non pris en charge, souvent un MKV en HEVC). Essaie une autre version du film.')
+          setError('Cette vidéo n’est pas lisible par le navigateur (format non pris en charge, souvent un MKV en HEVC). Essaie une autre version.')
         }
       />
 
@@ -161,10 +192,13 @@ export default function MoviePlayer({ id, start }: { id: string; start: number }
 
       <div className={`transition-opacity duration-300 ${overlay || paused ? 'opacity-100' : 'pointer-events-none opacity-0'}`}>
         <div className="absolute inset-x-0 top-0 flex h-[72px] items-center gap-3 bg-gradient-to-b from-black/80 to-transparent px-3 lg:h-[110px] lg:gap-4 lg:px-7">
-          <a href={back} aria-label="Retour à la fiche du film" className={`h-12 w-12 lg:h-16 lg:w-16 ${round}`}>
+          <a href={back} aria-label="Retour" className={`h-12 w-12 lg:h-16 lg:w-16 ${round}`}>
             <ChevronLeft size={28} aria-hidden="true" />
           </a>
-          <span className="min-w-0 flex-1 truncate text-lg font-bold lg:text-2xl">{movie?.name ?? ''}</span>
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span className="truncate text-lg font-bold lg:text-2xl">{meta?.name ?? ''}</span>
+            {meta?.subtitle && <span className="truncate text-sm text-soft lg:text-base">{meta.subtitle}</span>}
+          </span>
           <button type="button" aria-label="Plein écran" onClick={fullscreen} className={`h-12 w-12 lg:h-16 lg:w-16 ${round}`}>
             <Maximize size={26} aria-hidden="true" />
           </button>

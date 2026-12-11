@@ -28,13 +28,15 @@ import {
   publicSource,
   refresh,
   removeSource,
-  setMoviesEnabled,
+  episodeUrl,
+  seriesInfo,
+  setCatalogEnabled,
   SourceError,
   updateTags,
   type SourceInput,
 } from './sources';
 import { isSeparator } from './playlist';
-import { getChannels, getMovies, load, pairings, type Movie } from './store';
+import { getChannels, getMovies, getSeries, load, pairings, type Movie, type Series } from './store';
 
 export interface AppOptions {
   /** Version affichée (config.yaml de l'add-on) */
@@ -52,6 +54,7 @@ const sourceInput = (body: Record<string, unknown>): SourceInput => ({
   password: str(body.password, 200),
   tags: Array.isArray(body.tags) ? body.tags.filter((t): t is string => typeof t === 'string').slice(0, 20) : [],
   movies: body.movies === true,
+  series: body.series === true,
 });
 
 /** Format de lecture d'après l'extension : HLS, MPEG-TS, ou fichier (mp4, mkv… lu directement par <video>) */
@@ -69,6 +72,40 @@ function kindOf(url: string, fallback: 'auto' | 'file') {
 const fold = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
 const publicMovie = (m: Movie) => ({ id: m.id, name: m.name, group: m.group, poster: logoPath(m.poster), year: m.year, rating: m.rating });
+
+const publicSeries = (s: Series) => ({ id: s.id, name: s.name, group: s.group, poster: logoPath(s.poster), year: s.year, rating: s.rating });
+
+/** Page d'un catalogue (films ou séries) de la source active : catégories, recherche, pagination */
+function catalogPage<T extends { name: string; group: string }>(
+  req: Request,
+  res: Response,
+  get: (sourceId: string) => T[],
+  view: (item: T) => object,
+  key: 'movies' | 'series',
+) {
+  const source = load().sources.find((s) => s.active);
+  if (!source) return res.json({ source: null, groups: [], total: 0, [key]: [] });
+  const all = get(source.id).filter((m) => !isSeparator(m.name));
+  const counts = new Map<string, number>();
+  for (const m of all) counts.set(m.group, (counts.get(m.group) ?? 0) + 1);
+  const group = str(req.query.group, 200);
+  const q = fold(str(req.query.q, 100).trim());
+  const list = all.filter((m) => (q ? fold(m.name).includes(q) : !group || m.group === group));
+  const offset = Math.max(0, Number(req.query.offset) || 0);
+  const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 60));
+  res.json({
+    source: publicSource(source),
+    groups: [...counts.entries()].map(([name, count]) => ({ name, count })),
+    total: list.length,
+    [key]: list.slice(offset, offset + limit).map(view),
+  });
+}
+
+function findSeries(id: string) {
+  const source = load().sources.find((s) => id.startsWith(`${s.id}-s`));
+  const series = source && getSeries(source.id).find((m) => m.id === id);
+  return source && series ? { source, series } : null;
+}
 
 function findMovie(id: string) {
   const source = load().sources.find((s) => id.startsWith(`${s.id}-m`));
@@ -209,24 +246,7 @@ export function createApp(options: AppOptions = {}) {
   });
 
   // --- Films ---
-  app.get('/api/movies', requireViewer, (req, res) => {
-    const source = load().sources.find((s) => s.active);
-    if (!source) return res.json({ source: null, groups: [], total: 0, movies: [] });
-    const all = getMovies(source.id).filter((m) => !isSeparator(m.name));
-    const counts = new Map<string, number>();
-    for (const m of all) counts.set(m.group, (counts.get(m.group) ?? 0) + 1);
-    const group = str(req.query.group, 200);
-    const q = fold(str(req.query.q, 100).trim());
-    const list = all.filter((m) => (q ? fold(m.name).includes(q) : !group || m.group === group));
-    const offset = Math.max(0, Number(req.query.offset) || 0);
-    const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 60));
-    res.json({
-      source: publicSource(source),
-      groups: [...counts.entries()].map(([name, count]) => ({ name, count })),
-      total: list.length,
-      movies: list.slice(offset, offset + limit).map(publicMovie),
-    });
-  });
+  app.get('/api/movies', requireViewer, (req, res) => catalogPage(req, res, getMovies, publicMovie, 'movies'));
 
   app.get('/api/movies/:id', requireViewer, async (req, res) => {
     const found = findMovie(String(req.params.id));
@@ -244,6 +264,38 @@ export function createApp(options: AppOptions = {}) {
     if (!url) return res.status(404).json({ error: 'Film introuvable' });
     const token = streamToken(req.viewer?.device?.id ?? 'admin');
     res.json({ url: playPath(token, url), kind: kindOf(url, 'file') });
+  });
+
+  // --- Séries ---
+  app.get('/api/series', requireViewer, (req, res) => catalogPage(req, res, getSeries, publicSeries, 'series'));
+
+  app.get('/api/series/:id', requireViewer, async (req, res) => {
+    const found = findSeries(String(req.params.id));
+    if (!found) return res.status(404).json({ error: 'Série introuvable' });
+    try {
+      const info = await seriesInfo(found.source, found.series);
+      res.json({
+        ...publicSeries(found.series),
+        ...info,
+        backdrop: logoPath(info.backdrop),
+        poster: logoPath(info.poster) || logoPath(found.series.poster),
+      });
+    } catch (e) {
+      sendError(res, e);
+    }
+  });
+
+  app.get('/api/series/:id/episodes/:ep/play', requireViewer, async (req, res) => {
+    const found = findSeries(String(req.params.id));
+    if (!found) return res.status(404).json({ error: 'Série introuvable' });
+    try {
+      const url = await episodeUrl(found.source, found.series, str(req.params.ep, 40));
+      if (!url) return res.status(404).json({ error: 'Épisode introuvable' });
+      const token = streamToken(req.viewer?.device?.id ?? 'admin');
+      res.json({ url: playPath(token, url), kind: kindOf(url, 'file') });
+    } catch (e) {
+      sendError(res, e);
+    }
   });
 
   app.get('/stream/:token/:ref', handleStream);
@@ -283,12 +335,14 @@ export function createApp(options: AppOptions = {}) {
     res.json(publicSource(await refresh(source)));
   });
 
-  app.put('/api/sources/:id/movies', requireViewer, async (req, res) => {
-    const source = findSource(req);
-    if (!source) return res.status(404).json({ error: 'Source introuvable' });
-    setMoviesEnabled(source, req.body?.enabled === true);
-    res.json(publicSource(await refresh(source)));
-  });
+  for (const kind of ['movies', 'series'] as const) {
+    app.put(`/api/sources/:id/${kind}`, requireViewer, async (req, res) => {
+      const source = findSource(req);
+      if (!source) return res.status(404).json({ error: 'Source introuvable' });
+      setCatalogEnabled(source, kind, req.body?.enabled === true);
+      res.json(publicSource(await refresh(source)));
+    });
+  }
 
   app.post('/api/sources/:id/activate', requireViewer, (req, res) => {
     if (!activate(String(req.params.id))) return res.status(404).json({ error: 'Source introuvable' });

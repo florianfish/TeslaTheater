@@ -26,6 +26,10 @@ export async function startFakeIptv() {
       `${base}/live/u/p/4.m3u8`,
       '#EXTINF:-1 group-title="UK| NEWS",UK News',
       `${base}/live/u/p/5.m3u8`,
+      '#EXTINF:-1 group-title="FR| SÉRIES",Le Bureau S01 E02',
+      `${base}/series/u/p/9.mkv`,
+      '#EXTINF:-1 group-title="FR| SÉRIES",Le Bureau S01 E01 Le départ',
+      `${base}/series/u/p/8.mp4`,
       '#EXTINF:-1 group-title="DE| SPORT",Sport DE',
       `${base}/series/u/p/7.mp4`,
     ].join('\n');
@@ -73,6 +77,30 @@ export async function startFakeIptv() {
           { stream_id: 24, name: 'English Movie', category_id: '31', container_extension: 'mp4' },
         ]));
       }
+      if (action === 'get_series_categories') {
+        return send(200, 'application/json', JSON.stringify([
+          { category_id: '40', category_name: 'FR| SÉRIES' },
+          { category_id: '41', category_name: 'EN| SHOWS' },
+        ]));
+      }
+      if (action === 'get_series') {
+        return send(200, 'application/json', JSON.stringify([
+          { series_id: 501, name: 'Les Voisins (2022)', cover: `${base}/logo.png`, category_id: '40', rating: '8' },
+          { series_id: 502, name: 'English Show', category_id: '41' },
+        ]));
+      }
+      if (action === 'get_series_info') {
+        return send(200, 'application/json', JSON.stringify({
+          info: { plot: 'Une rue, des voisins.', genre: 'Comédie' },
+          episodes: {
+            '2': [{ id: '9002', episode_num: 1, title: 'Retour', container_extension: 'mkv', season: 2 }],
+            '1': [
+              { id: '9001', episode_num: 2, title: 'La fête', container_extension: 'mp4', season: 1, info: { duration: '00:42:00' } },
+              { id: '9000', episode_num: 1, title: 'Arrivée', container_extension: 'mp4', season: 1 },
+            ],
+          },
+        }));
+      }
       if (action === 'get_vod_info') {
         return send(200, 'application/json', JSON.stringify({
           info: { plot: 'Un été au bord de la mer.', genre: 'Drame', duration: '01:42:00', backdrop_path: [`${base}/logo.png`] },
@@ -99,7 +127,7 @@ export async function startFakeIptv() {
       ].join('\n'));
     }
     // Film : fichier servi par plages (Range), comme un vrai fournisseur
-    if (url.pathname.startsWith('/movie/')) {
+    if (url.pathname.startsWith('/movie/') || url.pathname.startsWith('/series/')) {
       const file = Buffer.from('FILM'.repeat(250));
       const m = String(req.headers.range ?? '').match(/bytes=(\d+)-(\d*)/);
       if (!m) return send(200, 'application/octet-stream', file);

@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Hls from 'hls.js';
-import { ChevronLeft, Maximize, Pause, Play, RotateCcw, RotateCw, Volume2, VolumeX } from 'lucide-react';
+import { Check, ChevronLeft, Languages, Maximize, Pause, Play, RotateCcw, RotateCw, Volume2, VolumeX } from 'lucide-react';
 import { api, fmtTime, type MovieDetail } from '../api';
 import { saveResume } from '../resume';
 import { fmtMbps, useBitrate } from '../bitrate';
 import { DIRECT_TIMEOUT_MS, directCandidate, markDirectFailed, viaLabel, type Via } from '../direct';
-import type { MediaView } from '../media';
+import { trackLabel, type MediaView } from '../media';
 
 interface PlayInfo {
   url: string;
@@ -85,7 +85,13 @@ export function VodPlayer({
   const convertRef = useRef(false);
   const offsetRef = useRef(0);
   const totalRef = useRef(0);
-  const convertAt = useRef<((at: number) => void) | null>(null);
+  const convertAt = useRef<((at: number, audio?: number) => void) | null>(null);
+  const playOriginal = useRef<((at: number) => void) | null>(null);
+  // Pistes du fichier (détail connu), piste audio en cours, menu ouvert
+  const [media, setMedia] = useState<MediaView | null>(null);
+  const [audio, setAudio] = useState(0);
+  const audioRef = useRef(0);
+  const [menu, setMenu] = useState<'audio' | null>(null);
   const seekTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const pendingSeek = useRef(false);
   /** Position dans le film (le flux converti commence à offset) */
@@ -114,13 +120,18 @@ export function VodPlayer({
     convertRef.current = false;
     offsetRef.current = 0;
     totalRef.current = 0;
+    audioRef.current = 0;
     setConverting(false);
     setNoSound(false);
+    setAudio(0);
+    setMenu(null);
+    setMedia(null);
     // Détail déjà connu seulement (?probe=0) : pas d'analyse du fichier pendant la lecture
     Promise.all([api<PlayInfo>(playApi), api<MediaView>(`${mediaApi}?probe=0`).catch(() => null)])
       .then(([{ url, kind, direct }, media]) => {
         if (cancelled) return;
         if (media?.duration) totalRef.current = media.duration;
+        setMedia(media);
         const convertible = kind === 'file' && Boolean(media?.canConvert);
         setCanConvert(convertible);
         // src : adresse directe (option activée, hôte pas déjà en échec), sinon le relais du serveur
@@ -169,18 +180,27 @@ export function VodPlayer({
           }
           if (!switched) video.play().catch(() => setPaused(true));
         };
-        // Flux converti par le serveur (son AAC), à partir de at
+        // Flux converti par le serveur (son AAC de la piste choisie), à partir de at
         convertAt.current = convertible
-          ? (at: number) => {
+          ? (at: number, track = audioRef.current) => {
               convertRef.current = true;
+              audioRef.current = track;
               offsetRef.current = Math.max(0, Math.floor(at));
               pendingSeek.current = false;
               setConverting(true);
               setNoSound(false);
               setError('');
-              begin(`${url.replace(/^stream\//, 'transcode/')}?t=${offsetRef.current}`, false, 0);
+              begin(`${url.replace(/^stream\//, 'transcode/')}?t=${offsetRef.current}&a=${track}`, false, 0);
             }
           : null;
+        // Retour au fichier tel quel (première piste lisible par le navigateur)
+        playOriginal.current = (at: number) => {
+          convertRef.current = false;
+          audioRef.current = 0;
+          offsetRef.current = 0;
+          setConverting(false);
+          begin(url, false, at);
+        };
         if (media?.convert && convertAt.current) return convertAt.current(start);
         const candidate = directCandidate(direct);
         begin(candidate ?? url, Boolean(candidate), start);
@@ -194,6 +214,7 @@ export function VodPlayer({
       clearTimeout(watchdog);
       clearTimeout(seekTimer.current);
       convertAt.current = null;
+      playOriginal.current = null;
       fallbackRef.current = null;
       remember();
       clearInterval(save);
@@ -213,6 +234,15 @@ export function VodPlayer({
   }, [paused, waiting, noSound, converting]);
 
   const video = () => videoRef.current!;
+  const tracks = canConvert && media?.audio && media.audio.length > 1 ? media.audio : null;
+  const chooseAudio = (i: number) => {
+    setMenu(null);
+    setAudio(i);
+    if (i === audioRef.current && (convertRef.current || i === 0)) return;
+    // Première piste lisible telle quelle : pas de conversion
+    if (i === 0 && media?.audioOk) playOriginal.current?.(pos());
+    else convertAt.current?.(pos(), i);
+  };
   const seek = (to: number) => {
     const v = video();
     const target = Math.max(0, Math.min(to, (total() || to + 1) - 1));
@@ -298,7 +328,7 @@ export function VodPlayer({
         </p>
       )}
 
-      <div className={`transition-opacity duration-300 ${overlay || paused ? 'opacity-100' : 'pointer-events-none opacity-0'}`}>
+      <div className={`transition-opacity duration-300 ${overlay || paused || menu ? 'opacity-100' : 'pointer-events-none opacity-0'}`}>
         <div className="absolute inset-x-0 top-0 flex h-[72px] items-center gap-3 bg-gradient-to-b from-black/80 to-transparent px-3 lg:h-[110px] lg:gap-4 lg:px-7">
           <a href={back} aria-label="Retour" className={`h-12 w-12 lg:h-16 lg:w-16 ${round}`}>
             <ChevronLeft size={28} aria-hidden="true" />
@@ -311,6 +341,11 @@ export function VodPlayer({
               </span>
             )}
           </span>
+          {tracks && (
+            <button type="button" aria-label="Pistes audio" aria-expanded={menu === 'audio'} onClick={() => setMenu(menu === 'audio' ? null : 'audio')} className={`h-12 w-12 lg:h-16 lg:w-16 ${round}`}>
+              <Languages size={26} aria-hidden="true" />
+            </button>
+          )}
           <button type="button" aria-label="Plein écran" onClick={fullscreen} className={`h-12 w-12 lg:h-16 lg:w-16 ${round}`}>
             <Maximize size={26} aria-hidden="true" />
           </button>
@@ -347,6 +382,28 @@ export function VodPlayer({
           </div>
         </div>
       </div>
+
+      {menu && (
+        <>
+          <button type="button" aria-label="Fermer le menu" className="absolute inset-0 cursor-default" onClick={() => setMenu(null)} />
+          <div role="menu" aria-label="Pistes audio" className="absolute top-[76px] right-3 flex max-h-[70%] w-[min(360px,90%)] flex-col gap-1 overflow-y-auto rounded-2xl bg-black/90 p-2 lg:top-[116px] lg:right-7">
+            <span className="px-3 py-2 text-[14px] font-semibold tracking-wide text-muted uppercase">Piste audio</span>
+            {tracks?.map((a, i) => (
+              <button
+                key={i}
+                type="button"
+                role="menuitemradio"
+                aria-checked={audio === i}
+                onClick={() => chooseAudio(i)}
+                className={`flex min-h-14 items-center gap-3 rounded-xl px-3 text-left text-[17px] ${audio === i ? 'bg-white/15 font-semibold' : 'active:bg-white/10'}`}
+              >
+                <Check size={20} className={`shrink-0 ${audio === i ? '' : 'invisible'}`} aria-hidden="true" />
+                {trackLabel(a, i)}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
 
       {/* Toujours visible (hors du bandeau qui s'efface) : sinon le toucher mettrait la vidéo en pause */}
       {noSound && (

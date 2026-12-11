@@ -6,7 +6,7 @@ import { api } from './api';
 export interface MediaView {
   known: boolean;
   video?: { codec: string; width?: number; height?: number };
-  audio?: { codec: string; channels?: number; language?: string }[];
+  audio?: { codec: string; channels?: number; language?: string; title?: string }[];
   duration?: number;
   videoOk?: boolean;
   audioOk?: boolean;
@@ -49,10 +49,19 @@ export function resolution(height?: number, width?: number) {
 
 export const videoLabel = (v: NonNullable<MediaView['video']>) => [resolution(v.height, v.width), VIDEO[v.codec] ?? v.codec.toUpperCase()].filter(Boolean).join(' · ');
 
+export const langLabel = (l?: string) => (l ? (LANG[l.toLowerCase()] ?? l.toUpperCase()) : '');
+
 export const audioLabel = (a: NonNullable<MediaView['audio']>[number]) =>
-  [AUDIO[a.codec] ?? a.codec.toUpperCase(), a.channels && (CHANNELS[a.channels] ?? `${a.channels} canaux`), a.language && (LANG[a.language.toLowerCase()] ?? a.language.toUpperCase())]
+  [AUDIO[a.codec] ?? a.codec.toUpperCase(), a.channels && (CHANNELS[a.channels] ?? `${a.channels} canaux`), langLabel(a.language), a.title && `« ${a.title} »`]
     .filter(Boolean)
     .join(' · ');
+
+/** Libellé court d'une piste dans le menu du lecteur (« Français · VFF · 5.1 ») */
+export const trackLabel = (a: { language?: string; title?: string; channels?: number; codec?: string }, i: number) => {
+  const l = langLabel(a.language);
+  const parts = [l ? l[0].toUpperCase() + l.slice(1) : `Piste ${i + 1}`, a.title && a.title !== l ? a.title : '', a.channels && (CHANNELS[a.channels] ?? `${a.channels} canaux`)];
+  return parts.filter(Boolean).join(' · ');
+};
 
 /** Lit /media (l'analyse du fichier peut prendre quelques secondes) */
 export function useMedia(path: string | null) {

@@ -355,7 +355,9 @@ describe('détail son / vidéo et conversion du son', () => {
     const mkv = path.join(dataDir, 'clip.mkv');
     const made = spawnSync('ffmpeg', [
       '-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=320x240:rate=25', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000',
-      '-t', '6', '-c:v', 'libx264', '-g', '25', '-pix_fmt', 'yuv420p', '-c:a', 'ac3', '-ac', '6', '-metadata:s:a:0', 'language=fre', '-y', mkv,
+      '-f', 'lavfi', '-i', 'sine=frequency=880:sample_rate=48000', '-map', '0', '-map', '1', '-map', '2',
+      '-t', '6', '-c:v', 'libx264', '-g', '25', '-pix_fmt', 'yuv420p', '-c:a:0', 'ac3', '-ac:a:0', '6', '-c:a:1', 'aac',
+      '-metadata:s:a:0', 'language=fre', '-metadata:s:a:1', 'language=eng', '-metadata:s:a:1', 'title=VO', '-y', mkv,
     ]);
     expect(made.status).toBe(0);
     iptv.setMovie(fs.readFileSync(mkv));
@@ -365,7 +367,7 @@ describe('détail son / vidéo et conversion du son', () => {
     // Le lecteur ne déclenche pas d'analyse : rien n'est encore connu
     expect((await car.call(`/api/movies/${movie.id}/media?probe=0`)).body).toEqual({ known: false, convert: false, canConvert: true });
     const m = (await car.call(`/api/movies/${movie.id}/media`)).body;
-    expect(m).toMatchObject({ known: true, video: { codec: 'h264', width: 320, height: 240 }, audio: [{ codec: 'ac3', channels: 6, language: 'fre' }], videoOk: true, audioOk: false, convert: true });
+    expect(m).toMatchObject({ known: true, video: { codec: 'h264', width: 320, height: 240 }, audio: [{ codec: 'ac3', channels: 6, language: 'fre' }, { codec: 'aac', language: 'eng', title: 'VO' }], videoOk: true, audioOk: false, convert: true });
     expect(m.duration).toBeCloseTo(6, 0);
     expect((await car.call(`/api/movies/${movie.id}/media?probe=0`)).body.known).toBe(true);
     expect(JSON.stringify(m)).not.toMatch(/127\.0\.0\.1|\/movie\//);
@@ -378,9 +380,16 @@ describe('détail son / vidéo et conversion du son', () => {
     expect(out.subarray(4, 8).toString()).toBe('ftyp');
     const mp4 = path.join(dataDir, 'out.mp4');
     fs.writeFileSync(mp4, out);
-    const probe = spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_name,channels', '-of', 'json', mp4], { encoding: 'utf-8' });
-    const streams = JSON.parse(probe.stdout).streams;
-    expect(streams).toEqual([expect.objectContaining({ codec_name: 'h264' }), expect.objectContaining({ codec_name: 'aac', channels: 2 })]);
+    const streamsOf = (file: string) =>
+      JSON.parse(spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_name,channels:stream_tags=language', '-of', 'json', file], { encoding: 'utf-8' }).stdout).streams;
+    expect(streamsOf(mp4)).toEqual([
+      expect.objectContaining({ codec_name: 'h264' }),
+      expect.objectContaining({ codec_name: 'aac', channels: 2, tags: expect.objectContaining({ language: 'fre' }) }),
+    ]);
+    // Autre piste audio (VO) : a=1
+    const vo = await fetch(`${base}/${play.url.replace(/^stream\//, 'transcode/')}?t=0&a=1`);
+    fs.writeFileSync(mp4, Buffer.from(await vo.arrayBuffer()));
+    expect(streamsOf(mp4)[1]).toMatchObject({ codec_name: 'aac', tags: expect.objectContaining({ language: 'eng' }) });
 
     // Même protection que le relais : jeton signé, lien chiffré
     const [, token, ref] = play.url.split('/');

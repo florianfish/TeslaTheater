@@ -9,7 +9,8 @@ import { tokenValid, USER_AGENT } from './proxy';
 
 export interface MediaInfo {
   video?: { codec: string; width?: number; height?: number };
-  audio: { codec: string; channels?: number; language?: string }[];
+  /** Pistes audio, dans l'ordre du fichier (index utilisé par la conversion : 0:a:N) */
+  audio: { codec: string; channels?: number; language?: string; title?: string }[];
   /** Durée totale (secondes), si connue */
   duration?: number;
 }
@@ -33,6 +34,10 @@ const lang = (tags: unknown) => {
   const l = (tags as { language?: unknown } | undefined)?.language;
   return typeof l === 'string' && l && l !== 'und' ? l.slice(0, 8) : undefined;
 };
+const title = (tags: unknown) => {
+  const t = (tags as { title?: unknown } | undefined)?.title;
+  return typeof t === 'string' && t.trim() ? t.trim().slice(0, 40) : undefined;
+};
 const codec = (v: unknown) => String(v ?? '').toLowerCase().slice(0, 30);
 
 /** Infos fournies par Xtream (get_vod_info / get_series_info : champs video, audio, duration_secs) */
@@ -53,7 +58,7 @@ const INPUT_ARGS = ['-user_agent', USER_AGENT, '-protocol_whitelist', 'http,http
 export function probe(url: string, timeoutMs = 20_000): Promise<MediaInfo | null> {
   if (!hasFfmpeg() || !/^https?:\/\//i.test(url)) return Promise.resolve(null);
   return new Promise((resolve) => {
-    const args = ['-v', 'error', ...INPUT_ARGS, '-show_entries', 'stream=codec_type,codec_name,width,height,channels:stream_tags=language:format=duration', '-of', 'json', url];
+    const args = ['-v', 'error', ...INPUT_ARGS, '-show_entries', 'stream=codec_type,codec_name,width,height,channels:stream_tags=language,title:format=duration', '-of', 'json', url];
     const p = spawn('ffprobe', args, { stdio: ['ignore', 'pipe', 'ignore'] });
     let out = '';
     const timer = setTimeout(() => p.kill('SIGKILL'), timeoutMs);
@@ -73,7 +78,7 @@ export function probe(url: string, timeoutMs = 20_000): Promise<MediaInfo | null
           audio: streams
             .filter((s) => s.codec_type === 'audio')
             .slice(0, 8)
-            .map((s) => ({ codec: codec(s.codec_name), channels: num(s.channels), language: lang(s.tags) })),
+            .map((s) => ({ codec: codec(s.codec_name), channels: num(s.channels), language: lang(s.tags), title: title(s.tags) })),
           duration: num(data.format?.duration),
         });
       } catch {
@@ -98,7 +103,7 @@ const MAX_JOBS = 3;
 const jobs: ChildProcess[] = [];
 
 /**
- * /transcode/<jeton>/<ref>?t=<secondes> : le même lien chiffré que le relais, lu par ffmpeg à partir
+ * /transcode/<jeton>/<ref>?t=<secondes>&a=<piste audio> : le même lien chiffré que le relais, lu par ffmpeg à partir
  * de t ; image recopiée, son en AAC stéréo, envoyé en MP4 fragmenté (lisible au fil de l'eau).
  * Un déplacement dans le film relance une conversion à la nouvelle position.
  */
@@ -108,6 +113,8 @@ export function handleTranscode(req: Request, res: Response) {
   if (!upstream || !/^https?:\/\//i.test(upstream)) return res.status(400).json({ error: 'Lien invalide' });
   if (!hasFfmpeg()) return res.status(501).json({ error: 'Conversion indisponible (ffmpeg absent)' });
   const t = Math.max(0, Math.min(Number(req.query.t) || 0, 86_400));
+  // Piste audio choisie (0 = la première du fichier)
+  const a = Math.max(0, Math.min(Math.floor(Number(req.query.a) || 0), 15));
 
   // Peu de conversions en même temps : la plus ancienne cède sa place
   while (jobs.length >= MAX_JOBS) jobs.shift()?.kill('SIGKILL');
@@ -116,7 +123,7 @@ export function handleTranscode(req: Request, res: Response) {
     ...INPUT_ARGS,
     ...(t > 0 ? ['-ss', t.toFixed(1)] : []),
     '-i', upstream,
-    '-map', '0:v:0', '-map', '0:a:0?',
+    '-map', '0:v:0', '-map', `0:a:${a}?`,
     '-c:v', 'copy', '-c:a', 'aac', '-ac', '2', '-b:a', '192k',
     '-avoid_negative_ts', 'make_zero',
     '-f', 'mp4', '-movflags', 'frag_keyframe+empty_moov+default_base_moof',

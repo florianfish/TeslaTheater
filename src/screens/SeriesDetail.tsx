@@ -4,6 +4,7 @@ import { api, episodeLabel, fmtTime, type SeriesDetail as Detail } from '../api'
 import { isFavItem, toggleFavItem } from '../favorites';
 import { getResume } from '../resume';
 import { BackButton, FavoriteButton, Message } from '../ui';
+import { MediaFacts, useMedia } from '../media';
 import { Poster } from './Movies';
 
 export const episodeHref = (seriesId: string, episodeId: string) => `#/serie/${encodeURIComponent(seriesId)}/${encodeURIComponent(episodeId)}`;
@@ -30,6 +31,10 @@ export default function SeriesDetail({ id }: { id: string }) {
 
   const current = series?.seasons.find((s) => s.season === season);
   const first = series?.seasons[0]?.episodes[0];
+  // Format de l'épisode que lance le bouton principal (reprise, sinon le premier)
+  const targetId = last?.id.split('/')[1] ?? first?.id;
+  const target = series?.seasons.flatMap((s) => s.episodes.map((e) => ({ ...e, season: s.season }))).find((e) => e.id === targetId);
+  const { media, loading } = useMedia(target ? `api/series/${encodeURIComponent(id)}/episodes/${encodeURIComponent(target.id)}/media` : null);
   const facts = series ? [series.year, series.genre, series.rating && `★ ${series.rating}`].filter(Boolean) : [];
 
   return (
@@ -63,6 +68,7 @@ export default function SeriesDetail({ id }: { id: string }) {
                 )}
                 <FavoriteButton on={favorite} onToggle={() => setFavorite(toggleFavItem('series', { id, name: series.name, poster: series.poster, year: series.year }))} />
               </div>
+              {target && <MediaFacts media={media} loading={loading} title={`Format · ${episodeLabel(target.season, target).split(' — ')[0]}`} />}
               {series.plot && <p className="m-0 text-[18px] leading-relaxed text-[#D5D8DE]">{series.plot}</p>}
 
               {series.seasons.length === 0 && <Message tone="info">Aucun épisode disponible chez le fournisseur.</Message>}

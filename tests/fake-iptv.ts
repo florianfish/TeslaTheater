@@ -10,6 +10,8 @@ export const FAKE_PASS = randomBytes(12).toString('hex');
 export async function startFakeIptv() {
   let base = '';
   const requests: string[] = [];
+  /** Vrai fichier vidéo servi pour « Un film » (99.mkv), si le test en fournit un */
+  let realMovie: Buffer | null = null;
 
   const m3u = () =>
     [
@@ -95,7 +97,7 @@ export async function startFakeIptv() {
           episodes: {
             '2': [{ id: '9002', episode_num: 1, title: 'Retour', container_extension: 'mkv', season: 2 }],
             '1': [
-              { id: '9001', episode_num: 2, title: 'La fête', container_extension: 'mp4', season: 1, info: { duration: '00:42:00' } },
+              { id: '9001', episode_num: 2, title: 'La fête', container_extension: 'mp4', season: 1, info: { duration: '00:42:00', video: { codec_name: 'h264', width: 1280, height: 720 }, audio: { codec_name: 'aac', channels: 2, tags: { language: 'fre' } } } },
               { id: '9000', episode_num: 1, title: 'Arrivée', container_extension: 'mp4', season: 1 },
             ],
           },
@@ -103,7 +105,10 @@ export async function startFakeIptv() {
       }
       if (action === 'get_vod_info') {
         return send(200, 'application/json', JSON.stringify({
-          info: { plot: 'Un été au bord de la mer.', genre: 'Drame', duration: '01:42:00', backdrop_path: [`${base}/logo.png`] },
+          info: {
+            plot: 'Un été au bord de la mer.', genre: 'Drame', duration: '01:42:00', backdrop_path: [`${base}/logo.png`], duration_secs: 6120,
+            video: { codec_name: 'hevc', width: 3840, height: 2160 }, audio: { codec_name: 'eac3', channels: 6, tags: { language: 'fre' } },
+          },
         }));
       }
       return send(400, 'application/json', '[]');
@@ -128,7 +133,7 @@ export async function startFakeIptv() {
     }
     // Film : fichier servi par plages (Range), comme un vrai fournisseur
     if (url.pathname.startsWith('/movie/') || url.pathname.startsWith('/series/')) {
-      const file = Buffer.from('FILM'.repeat(250));
+      const file = realMovie && url.pathname.endsWith('/99.mkv') ? realMovie : Buffer.from('FILM'.repeat(250));
       const m = String(req.headers.range ?? '').match(/bytes=(\d+)-(\d*)/);
       if (!m) return send(200, 'application/octet-stream', file);
       const start = Number(m[1]);
@@ -149,5 +154,12 @@ export async function startFakeIptv() {
   server.listen(0, '127.0.0.1');
   await new Promise((r) => server.once('listening', r));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  return { base, requests, close: () => server.close() };
+  return {
+    base,
+    requests,
+    close: () => server.close(),
+    setMovie: (b: Buffer) => {
+      realMovie = b;
+    },
+  };
 }

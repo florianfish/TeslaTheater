@@ -22,6 +22,9 @@ ENV NODE_ENV=production
 ENV PORT=3000
 ENV DATA_DIR=/data
 
+# ffmpeg : détail son / vidéo des films (ffprobe) et conversion du son AC3/DTS en AAC à la lecture
+RUN apk add --no-cache ffmpeg
+
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --legacy-peer-deps && npm cache clean --force
 

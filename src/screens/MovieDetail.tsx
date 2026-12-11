@@ -4,6 +4,7 @@ import { api, fmtTime, type MovieDetail as Detail } from '../api';
 import { isFavItem, toggleFavItem } from '../favorites';
 import { resumeOf } from '../resume';
 import { BackButton, FavoriteButton, Message } from '../ui';
+import { MediaFacts, useMedia } from '../media';
 import { Poster } from './Movies';
 
 export default function MovieDetail({ id }: { id: string }) {
@@ -12,6 +13,7 @@ export default function MovieDetail({ id }: { id: string }) {
   const [favorite, setFavorite] = useState(() => isFavItem('movie', id));
   const resume = resumeOf(id);
   const href = `#/film/${encodeURIComponent(id)}/lecture`;
+  const { media, loading } = useMedia(`api/movies/${encodeURIComponent(id)}/media`);
 
   useEffect(() => {
     api<Detail>(`api/movies/${encodeURIComponent(id)}`)
@@ -55,6 +57,7 @@ export default function MovieDetail({ id }: { id: string }) {
                 )}
                 <FavoriteButton on={favorite} onToggle={() => setFavorite(toggleFavItem('movie', { id, name: movie.name, poster: movie.poster, year: movie.year }))} />
               </div>
+              <MediaFacts media={media} loading={loading} />
               {movie.plot && <p className="m-0 text-[18px] leading-relaxed text-[#D5D8DE]">{movie.plot}</p>}
               {movie.director && <p className="m-0 text-base text-muted">Réalisation : {movie.director}</p>}
               {movie.cast && <p className="m-0 text-base text-muted">Avec : {movie.cast}</p>}

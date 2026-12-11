@@ -1,4 +1,5 @@
 import { decrypt, encrypt, randomId } from './crypto';
+import { probe, xtreamMedia, type MediaInfo } from './media';
 import {
   filterChannels,
   filterMovies,
@@ -340,11 +341,11 @@ interface XtreamEpisode {
   title?: string;
   container_extension?: string;
   season?: string | number;
-  info?: { duration?: string; plot?: string };
+  info?: { duration?: string; plot?: string } & Record<string, unknown>;
 }
 
 // Fiches de séries Xtream : épisodes et extensions des fichiers, gardés en mémoire (bornée)
-const seriesCache = new Map<string, { info: SeriesInfo; ext: Map<string, string> }>();
+const seriesCache = new Map<string, { info: SeriesInfo; ext: Map<string, string>; media: Map<string, MediaInfo> }>();
 
 function groupSeasons(eps: (EpisodeInfo & { season: number })[]) {
   const seasons = new Map<number, EpisodeInfo[]>();
@@ -365,12 +366,15 @@ async function xtreamSeriesInfo(source: Source, s: Series) {
   const data = await fetchJson<{ info?: Record<string, unknown>; episodes?: Record<string, XtreamEpisode[]> | XtreamEpisode[][] }>(url.toString());
   const i = data?.info ?? {};
   const ext = new Map<string, string>();
+  const media = new Map<string, MediaInfo>();
   const eps: (EpisodeInfo & { season: number })[] = [];
   for (const [key, list] of Object.entries(data?.episodes ?? {})) {
     if (!Array.isArray(list)) continue;
     for (const e of list) {
       const id = `x${String(e.id).replace(/[^\w-]/g, '')}`;
       ext.set(id, String(e.container_extension ?? 'mp4'));
+      const m = xtreamMedia(e.info);
+      if (m) media.set(id, m);
       eps.push({
         id,
         season: Number(e.season ?? key) || 1,
@@ -390,6 +394,7 @@ async function xtreamSeriesInfo(source: Source, s: Series) {
       seasons: groupSeasons(eps),
     },
     ext,
+    media,
   };
   if (seriesCache.size > 200) seriesCache.delete(seriesCache.keys().next().value!);
   seriesCache.set(s.id, entry);
@@ -426,6 +431,8 @@ export interface MovieInfo {
   cast: string;
   backdrop: string;
   poster: string;
+  /** Pistes son / vidéo annoncées par le fournisseur */
+  media?: MediaInfo;
 }
 
 // Fiches détaillées Xtream : lues à la demande, gardées en mémoire (bornée)
@@ -449,6 +456,7 @@ export async function movieInfo(source: Source, movie: Movie): Promise<MovieInfo
       cast: String(i.cast ?? i.actors ?? '').trim().slice(0, 300),
       backdrop: firstString(i.backdrop_path),
       poster: String(i.movie_image ?? i.cover_big ?? ''),
+      media: xtreamMedia(i),
     };
     if (infoCache.size > 500) infoCache.delete(infoCache.keys().next().value!);
     infoCache.set(movie.id, info);
@@ -497,4 +505,34 @@ export const publicSource = (s: Source) => ({
 
 export async function refreshAll() {
   for (const source of load().sources) await refresh(source);
+}
+
+// Pistes lues par ffprobe (sources sans ces infos) : gardées en mémoire, bornée
+const probed = new Map<string, MediaInfo | null>();
+
+async function probeOnce(key: string, url: string | null, allowProbe: boolean): Promise<MediaInfo | null> {
+  if (probed.has(key)) return probed.get(key)!;
+  if (!allowProbe || !url) return null;
+  const m = await probe(url);
+  if (probed.size > 500) probed.delete(probed.keys().next().value!);
+  probed.set(key, m);
+  return m;
+}
+
+/** Pistes son / vidéo d'un film : annoncées par Xtream, sinon lues par ffprobe (si allowProbe) */
+export async function movieMedia(source: Source, movie: Movie, allowProbe: boolean): Promise<MediaInfo | null> {
+  const info = await movieInfo(source, movie);
+  if (info?.media) return info.media;
+  return probeOnce(movie.id, decrypt(movie.url), allowProbe);
+}
+
+/** Pistes son / vidéo d'un épisode */
+export async function episodeMedia(source: Source, s: Series, episodeId: string, allowProbe: boolean): Promise<MediaInfo | null> {
+  if (!s.episodes && s.seriesId) {
+    const m = (await xtreamSeriesInfo(source, s)).media.get(episodeId);
+    if (m) return m;
+  }
+  const key = `${s.id}/${episodeId}`;
+  if (probed.has(key) || !allowProbe) return probed.get(key) ?? null;
+  return probeOnce(key, await episodeUrl(source, s, episodeId), true);
 }

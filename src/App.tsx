@@ -5,6 +5,7 @@ import AdminLogin from './screens/AdminLogin';
 import Approve from './screens/Approve';
 import Devices from './screens/Devices';
 import Home from './screens/Home';
+import Search from './screens/Search';
 import MovieDetail from './screens/MovieDetail';
 import MoviePlayer from './screens/MoviePlayer';
 import Movies from './screens/Movies';
@@ -72,6 +73,7 @@ export default function App() {
   if (route.path === '/films') return <Movies key="movies" me={me} kind="movies" />;
   if (route.path === '/series') return <Movies key="series" me={me} kind="series" />;
   if (route.path === '/tv') return <Home me={me} />;
+  if (route.path === '/recherche') return <Search me={me} />;
   const serie = route.path.match(/^\/serie\/([^/]+)(?:\/([^/]+))?$/);
   if (serie) {
     const id = decodeURIComponent(serie[1]);

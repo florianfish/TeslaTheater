@@ -9,7 +9,7 @@ import { groupLabel, useChannels } from '../useChannels';
 import { Nav } from './Home';
 import { PosterCard, Poster } from './Movies';
 
-function Row({ id, title, more, children }: { id: string; title: string; more?: { href: string; label: string }; children: ReactNode }) {
+export function Row({ id, title, more, children }: { id: string; title: string; more?: { href: string; label: string }; children: ReactNode }) {
   return (
     <section aria-labelledby={id} className="flex shrink-0 flex-col gap-3">
       <div className="flex items-baseline gap-4">
@@ -28,7 +28,7 @@ function Row({ id, title, more, children }: { id: string; title: string; more?: 
 }
 
 /** Rangée horizontale (défile au doigt ou à la molette) */
-function Strip({ children }: { children: ReactNode }) {
+export function Strip({ children }: { children: ReactNode }) {
   return (
     <div onWheel={wheelToHorizontal} className="-mx-4 flex gap-4 overflow-x-auto px-4 pb-2 sm:-mx-8 sm:px-8">
       {children}
